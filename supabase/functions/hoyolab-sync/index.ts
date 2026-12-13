@@ -19,6 +19,8 @@ const CORS_HEADERS = {
 
 const HOYOLAB_OS_SALT = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
 const BASE_URL = 'https://bbs-api-os.hoyolab.com/game_record/genshin/api';
+const HOYOWIKI_LIST_URL =
+  'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_entry_page_list';
 const TRAVELER_IDS = new Set([10000005, 10000007]);
 
 function jsonResponse(body: unknown, status = 200) {
@@ -79,9 +81,6 @@ Deno.serve(async (req: Request) => {
     }
 
     const { account_id, mode = 'roster', avatar_id } = await req.json();
-    if (!account_id) {
-      return jsonResponse({ error: 'Falta account_id en el cuerpo de la petición.' }, 400);
-    }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -93,6 +92,101 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO CATALOG: HoYoWiki oficial (público, sin cookies, siempre al día)
+    // ------------------------------------------------------------------------
+    if (mode === 'catalog') {
+      const allItems: Array<{
+        name: string;
+        icon_url?: string;
+        filter_values?: {
+          character_vision?: { values?: string[] };
+          character_rarity?: { values?: string[] };
+        };
+      }> = [];
+
+      let pageNum = 1;
+      let total = 0;
+
+      while (pageNum <= 10) {
+        const wikiRes = await fetch(HOYOWIKI_LIST_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-rpc-language': 'es-es',
+            'Referer': 'https://wiki.hoyolab.com/',
+            'Origin': 'https://wiki.hoyolab.com'
+          },
+          body: JSON.stringify({
+            filters: [],
+            menu_id: '2',
+            page_num: pageNum,
+            page_size: 50,
+            use_es: true
+          })
+        });
+
+        const wikiJson = await wikiRes.json();
+        if (wikiJson.retcode !== 0 || !wikiJson.data?.list) {
+          return jsonResponse(
+            { error: `HoYoWiki respondió retcode ${wikiJson.retcode}: ${wikiJson.message || 'Error'}` },
+            502
+          );
+        }
+
+        const pageList = wikiJson.data.list;
+        total = Number(wikiJson.data.total || 0);
+        allItems.push(...pageList);
+
+        if (pageList.length === 0 || allItems.length >= total) break;
+        pageNum++;
+      }
+
+      const byName = new Map<string, {
+        name: string;
+        element: string;
+        rarity: number | null;
+        is_traveler: boolean;
+        icon_url: string | null;
+      }>();
+
+      for (const item of allItems) {
+        const name = String(item.name || '').trim();
+        if (!name) continue;
+        const isTraveler = /^viajer[oa]\b/i.test(name);
+        const visionRaw = item.filter_values?.character_vision?.values?.[0];
+        const rarityRaw = item.filter_values?.character_rarity?.values?.[0] || '';
+        const rarity = rarityRaw.includes('5') ? 5 : rarityRaw.includes('4') ? 4 : null;
+
+        byName.set(name, {
+          name,
+          element: normalizeElement(visionRaw),
+          rarity,
+          is_traveler: isTraveler,
+          icon_url: item.icon_url || null
+        });
+      }
+
+      const rows = Array.from(byName.values());
+      const { error: upsertErr } = await supabase
+        .from('characters')
+        .upsert(rows, { onConflict: 'name' });
+
+      if (upsertErr) {
+        return jsonResponse({ error: `Error guardando catálogo: ${upsertErr.message}` }, 500);
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'catalog',
+        synced_count: rows.length
+      });
+    }
+
+    if (!account_id) {
+      return jsonResponse({ error: 'Falta account_id en el cuerpo de la petición.' }, 400);
     }
 
     const { data: account, error: accErr } = await supabase

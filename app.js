@@ -958,6 +958,27 @@ $('roster-show-traveler').addEventListener('change', (e) => {
   renderRosterModule();
 });
 
+$('btn-sync-catalog').addEventListener('click', async () => {
+  const btn = $('btn-sync-catalog');
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Actualizando catálogo...';
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'catalog' }
+  });
+
+  btn.disabled = false;
+  btn.textContent = orig;
+
+  if (error || data?.error) {
+    return showToast(`HoYoWiki: ${error?.message || data?.error}`);
+  }
+
+  showToast(`Catálogo actualizado: ${data.synced_count} personajes desde HoYoWiki`);
+  await loadAllData();
+});
+
 $('btn-new-character').addEventListener('click', () => {
   $('char-name').value = '';
   $('modal-character').showModal();
