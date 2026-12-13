@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -446,9 +446,61 @@
     </div>
   </dialog>
 
+  <!-- MODAL: IMPORTAR HISTORIAL DE DESEOS / PITY (getGachaLog MANUAL) -->
+  <dialog id="modal-gacha-import" class="modal">
+    <form id="form-gacha-import" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-gacha-title">Importar Pity · Historial de Deseos</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-gacha-import" aria-label="Cerrar">✕</button>
+      </div>
+
+      <p class="muted small">
+        100% solo lectura usando la URL temporal <code>authkey</code> (válida 24 h) del caché web local.
+        Nunca toca el ejecutable ni la memoria del juego.
+      </p>
+
+      <input type="hidden" id="gacha-account-id" />
+
+      <div class="gacha-steps">
+        <div class="gacha-step-title">Paso 1 · Abrí el Historial de Deseos en Genshin Impact (PC)</div>
+        <div class="gacha-step-title">Paso 2 · Ejecutá este comando propio en PowerShell (copia la URL al portapapeles)</div>
+        <div class="code-box-wrap">
+          <pre id="gacha-ps-command" class="code-box"></pre>
+          <button type="button" id="btn-copy-ps" class="btn btn-secondary btn-sm">Copiar comando</button>
+        </div>
+        <div class="gacha-step-title">Paso 3 · Pegá la URL acá abajo e importá</div>
+      </div>
+
+      <label class="field">
+        <span>URL del historial (con authkey) *</span>
+        <textarea
+          id="gacha-url-input"
+          rows="3"
+          required
+          placeholder="https://gs.hoyoverse.com/...authkey=..."
+        ></textarea>
+      </label>
+
+      <label class="checkbox-inline">
+        <input id="gacha-full-sync" type="checkbox" />
+        <span>Importación completa (revisar todo el historial de los últimos 6 meses)</span>
+      </label>
+
+      <p id="gacha-status-msg" class="small muted hidden"></p>
+
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-gacha-import">Cancelar</button>
+          <button type="submit" id="btn-gacha-submit" class="btn btn-primary">Importar y calcular Pity</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </body>
 </html>

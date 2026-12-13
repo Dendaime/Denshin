@@ -563,6 +563,7 @@ function renderAccountCard(acc) {
 
       <div class="card-actions">
         <button class="btn btn-secondary btn-sm" data-edit-account="${acc.id}">Editar</button>
+        <button class="btn btn-secondary btn-sm" data-import-gacha="${acc.id}">Importar Pity</button>
         <button class="btn btn-ghost btn-sm" data-hoyolab-creds="${acc.id}">
           ${hasCreds ? 'Cookies HoYoLAB ✓' : 'Configurar HoYoLAB'}
         </button>
@@ -584,6 +585,9 @@ $('accounts-status-filter').addEventListener('change', (e) => {
 $('accounts-grid').addEventListener('click', (e) => {
   const editBtn = e.target.closest('[data-edit-account]');
   if (editBtn) return openAccountModal(editBtn.dataset.editAccount);
+
+  const gachaBtn = e.target.closest('[data-import-gacha]');
+  if (gachaBtn) return openGachaImportModal(gachaBtn.dataset.importGacha);
 
   const credsBtn = e.target.closest('[data-hoyolab-creds]');
   if (credsBtn) return openHoyolabModal(credsBtn.dataset.hoyolabCreds);
@@ -1270,3 +1274,68 @@ function renderCharDetailSheet({ detail, property_map }, ch) {
     </div>
   `;
 }
+
+// ============================================================================
+// MODAL IMPORTAR PITY / HISTORIAL DE DESEOS (getGachaLog MANUAL)
+// ============================================================================
+const GACHA_POWERSHELL_CMD = [
+  '$log = "$env:USERPROFILE\\AppData\\LocalLow\\miHoYo\\Genshin Impact\\output_log.txt"',
+  '$dir = (Select-String -Path $log -Pattern "([A-Z]:\\\\.+?GenshinImpact_Data)" -AllMatches).Matches[0].Groups[1].Value',
+  '$cache = Get-ChildItem "$dir\\webCaches" -Filter "data_2" -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1',
+  '$tmp = "$env:TEMP\\denshin_cache_tmp"; Copy-Item $cache.FullName $tmp -Force',
+  '$raw = [System.IO.File]::ReadAllText($tmp); Remove-Item $tmp -Force',
+  "$url = ([regex]::Matches($raw, 'https://[^\\x00\\s\"''<>]+?(?:e20190909gacha|getGachaLog)[^\\x00\\s\"''<>]*authkey=[^\\x00\\s\"''<>]+') | Select-Object -Last 1).Value",
+  'if ($url) { Set-Clipboard $url; Write-Host "URL copiada al portapapeles!" -ForegroundColor Green } else { Write-Host "No se encontro URL. Abri el Historial de Deseos en el juego primero." -ForegroundColor Yellow }'
+].join('\n');
+
+function openGachaImportModal(accountId) {
+  const acc = state.accounts.find((a) => a.id === accountId);
+  $('modal-gacha-title').textContent = `Importar Pity · ${acc?.name || ''}`;
+  $('gacha-account-id').value = accountId;
+  $('gacha-ps-command').textContent = GACHA_POWERSHELL_CMD;
+  $('gacha-url-input').value = '';
+  $('gacha-full-sync').checked = false;
+  $('gacha-status-msg').classList.add('hidden');
+  $('modal-gacha-import').showModal();
+}
+
+$('btn-copy-ps').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(GACHA_POWERSHELL_CMD);
+    showToast('Comando de PowerShell copiado');
+  } catch {
+    showToast('No se pudo copiar automáticamente; seleccionalo manualmente');
+  }
+});
+
+$('form-gacha-import').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const account_id = $('gacha-account-id').value;
+  const gacha_url = $('gacha-url-input').value.trim();
+  const full_sync = $('gacha-full-sync').checked;
+
+  const submitBtn = $('btn-gacha-submit');
+  const statusEl = $('gacha-status-msg');
+  const orig = submitBtn.textContent;
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Importando historial...';
+  statusEl.textContent = 'Consultando los 4 banners con pausas de seguridad. Esto puede tardar entre 5 y 25 segundos...';
+  statusEl.classList.remove('hidden');
+
+  const { data, error } = await supabase.functions.invoke('gacha-sync', {
+    body: { account_id, gacha_url, full_sync }
+  });
+
+  submitBtn.disabled = false;
+  submitBtn.textContent = orig;
+
+  if (error || data?.error) {
+    statusEl.textContent = `Error: ${error?.message || data?.error}`;
+    return;
+  }
+
+  $('modal-gacha-import').close();
+  showToast(`Historial importado: ${data.new_wishes} tiradas nuevas · Pity actualizado`);
+  await loadAllData();
+});
