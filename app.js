@@ -206,6 +206,39 @@ async function loadAllData() {
   renderDashboardModule();
   renderAccountsModule();
   renderRosterModule();
+  maybeAutoSyncCatalog();
+}
+
+const CATALOG_SYNC_KEY = 'denshin_hoyowiki_catalog_sync_ts';
+const CATALOG_TTL_MS = 24 * 60 * 60 * 1000; // 24 horas
+let catalogSyncRunning = false;
+
+async function maybeAutoSyncCatalog() {
+  if (catalogSyncRunning) return;
+  const lastTs = Number(localStorage.getItem(CATALOG_SYNC_KEY) || 0);
+  const nonTravelerCount = state.characters.filter((c) => !c.is_traveler).length;
+  const isStale = Date.now() - lastTs > CATALOG_TTL_MS || nonTravelerCount < 80;
+  if (!isStale) return;
+
+  catalogSyncRunning = true;
+  try {
+    const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+      body: { mode: 'catalog' }
+    });
+    if (!error && data?.ok) {
+      localStorage.setItem(CATALOG_SYNC_KEY, String(Date.now()));
+      const charRes = await supabase.from('characters').select('*').order('name', { ascending: true });
+      if (!charRes.error && charRes.data) {
+        state.characters = charRes.data;
+        renderDashboardModule();
+        renderRosterModule();
+      }
+    }
+  } catch {
+    // Silencioso: no interrumpir la UI si HoYoWiki falla temporalmente
+  } finally {
+    catalogSyncRunning = false;
+  }
 }
 
 // ============================================================================
@@ -956,27 +989,6 @@ $('roster-show-all').addEventListener('change', (e) => {
 $('roster-show-traveler').addEventListener('change', (e) => {
   state.filters.showTraveler = e.target.checked;
   renderRosterModule();
-});
-
-$('btn-sync-catalog').addEventListener('click', async () => {
-  const btn = $('btn-sync-catalog');
-  const orig = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Actualizando catálogo...';
-
-  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
-    body: { mode: 'catalog' }
-  });
-
-  btn.disabled = false;
-  btn.textContent = orig;
-
-  if (error || data?.error) {
-    return showToast(`HoYoWiki: ${error?.message || data?.error}`);
-  }
-
-  showToast(`Catálogo actualizado: ${data.synced_count} personajes desde HoYoWiki`);
-  await loadAllData();
 });
 
 $('btn-new-character').addEventListener('click', () => {
