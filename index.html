@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -58,7 +58,8 @@
         <span class="brand-inline">✦ Denshin</span>
         <nav class="module-nav desktop-nav" aria-label="Navegación principal">
           <button class="nav-tab active" data-module="dashboard">Dashboard</button>
-          <button class="nav-tab" data-module="accounts">Cuentas y Pity</button>
+          <button class="nav-tab" data-module="accounts">Cuentas</button>
+          <button class="nav-tab" data-module="history">Historial</button>
           <button class="nav-tab" data-module="roster">Roster</button>
         </nav>
       </div>
@@ -87,14 +88,14 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- CUENTAS Y PITY: RECURSOS EN MANO Y BANNERS                       -->
+      <!-- CUENTAS: RECURSOS EN MANO Y ESTADO DE PITY POR CUENTA            -->
       <!-- ================================================================ -->
       <section id="module-accounts" class="module-view hidden">
         <div class="section-header">
           <div>
-            <h2>Cuentas y Pity</h2>
+            <h2>Cuentas</h2>
             <p class="muted">
-              Registro manual rápido de deseos/pity y vinculación bajo demanda con HoYoLAB.
+              Registro manual rápido de deseos, pity, últimos 5★ obtenidos y vinculación con HoYoLAB.
             </p>
           </div>
           <div class="section-actions">
@@ -112,6 +113,66 @@
 
         <div id="accounts-summary" class="summary-grid"></div>
         <div id="accounts-grid" class="accounts-grid"></div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- HISTORIAL: ESTADÍSTICAS Y LÍNEA CRONOLÓGICA DE DESEOS            -->
+      <!-- ================================================================ -->
+      <section id="module-history" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Historial</h2>
+            <p class="muted">
+              Estadísticas por banner estilo Paimon.moe y registro cronológico completo de tus tiradas.
+            </p>
+          </div>
+          <div class="section-actions">
+            <select id="history-account-select" class="input-sm" aria-label="Seleccionar cuenta"></select>
+            <button id="btn-history-import" class="btn btn-primary">↻ Importar historial</button>
+          </div>
+        </div>
+
+        <div id="history-stats-grid" class="history-stats-grid"></div>
+
+        <div class="history-timeline-panel">
+          <div class="history-toolbar">
+            <div class="history-toolbar-left">
+              <h3>Historial cronológico</h3>
+              <span id="history-count-badge" class="small muted"></span>
+            </div>
+            <div class="history-filters">
+              <input id="history-search" type="search" class="input-sm" placeholder="Buscar personaje o arma..." />
+              <select id="history-banner-filter" class="input-sm" aria-label="Filtrar por banner">
+                <option value="all">Todos los banners</option>
+                <option value="character">Promocional</option>
+                <option value="weapon">Armas</option>
+                <option value="standard">Permanente</option>
+                <option value="chronicled">Recopilatorio</option>
+              </select>
+              <select id="history-rarity-filter" class="input-sm" aria-label="Filtrar por rareza">
+                <option value="all">Todas las rarezas</option>
+                <option value="5">Solo 5★</option>
+                <option value="4">Solo 4★</option>
+                <option value="3">Solo 3★</option>
+              </select>
+              <select id="history-type-filter" class="input-sm" aria-label="Filtrar por tipo">
+                <option value="all">Personajes y Armas</option>
+                <option value="Character">Solo Personajes</option>
+                <option value="Weapon">Solo Armas</option>
+              </select>
+              <select id="history-sort-filter" class="input-sm" aria-label="Ordenar historial">
+                <option value="newest">Más reciente primero</option>
+                <option value="oldest">Más antiguo primero</option>
+                <option value="pity_desc">Mayor pity primero</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="history-list-wrap" class="matrix-wrap"></div>
+          <div id="history-load-more-wrap" class="history-load-more hidden">
+            <button id="btn-history-load-more" class="btn btn-secondary btn-sm">Cargar más tiradas</button>
+          </div>
+        </div>
       </section>
 
       <!-- ================================================================ -->
@@ -183,7 +244,11 @@
       </button>
       <button class="mobile-nav-item" data-module="accounts">
         <span class="mobile-nav-icon">✦</span>
-        <span>Cuentas y Pity</span>
+        <span>Cuentas</span>
+      </button>
+      <button class="mobile-nav-item" data-module="history">
+        <span class="mobile-nav-icon">◷</span>
+        <span>Historial</span>
       </button>
       <button class="mobile-nav-item" data-module="roster">
         <span class="mobile-nav-icon">❖</span>
@@ -501,6 +566,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=7"></script>
+  <script type="module" src="./app.js?v=8"></script>
 </body>
 </html>

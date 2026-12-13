@@ -11,6 +11,9 @@ const state = {
   syncStatusMap: new Map(), // account_id -> { has_hoyolab_credentials, credentials_updated_at }
   characters: [],
   accountCharacters: new Map(), // `${account_id}:${character_id}` -> row
+  wishHistoryCache: new Map(), // account_id -> enriched wish rows[]
+  historyAccountId: '',
+  historyVisibleLimit: 100,
   filters: {
     accountStatus: 'all',
     rosterSearch: '',
@@ -18,7 +21,12 @@ const state = {
     rosterAccount: 'all',
     rosterOwned: 'all',
     showAllCharacters: true,
-    showTraveler: false
+    showTraveler: false,
+    historySearch: '',
+    historyBanner: 'all',
+    historyRarity: 'all',
+    historyType: 'all',
+    historySort: 'newest'
   }
 };
 
@@ -206,6 +214,10 @@ async function loadAllData() {
   renderDashboardModule();
   renderAccountsModule();
   renderRosterModule();
+  syncHistoryAccountSelector();
+  if (state.activeModule === 'history') {
+    await renderHistoryModule();
+  }
   maybeAutoSyncCatalog();
 }
 
@@ -251,7 +263,11 @@ function switchModule(mod) {
   });
   $('module-dashboard').classList.toggle('hidden', mod !== 'dashboard');
   $('module-accounts').classList.toggle('hidden', mod !== 'accounts');
+  $('module-history').classList.toggle('hidden', mod !== 'history');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
+  if (mod === 'history') {
+    renderHistoryModule();
+  }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
@@ -563,7 +579,6 @@ function renderAccountCard(acc) {
 
       <div class="card-actions">
         <button class="btn btn-secondary btn-sm" data-edit-account="${acc.id}">Editar</button>
-        <button class="btn btn-secondary btn-sm" data-import-gacha="${acc.id}">Importar Pity</button>
         <button class="btn btn-ghost btn-sm" data-hoyolab-creds="${acc.id}">
           ${hasCreds ? 'Cookies HoYoLAB ✓' : 'Configurar HoYoLAB'}
         </button>
@@ -585,9 +600,6 @@ $('accounts-status-filter').addEventListener('change', (e) => {
 $('accounts-grid').addEventListener('click', (e) => {
   const editBtn = e.target.closest('[data-edit-account]');
   if (editBtn) return openAccountModal(editBtn.dataset.editAccount);
-
-  const gachaBtn = e.target.closest('[data-import-gacha]');
-  if (gachaBtn) return openGachaImportModal(gachaBtn.dataset.importGacha);
 
   const credsBtn = e.target.closest('[data-hoyolab-creds]');
   if (credsBtn) return openHoyolabModal(credsBtn.dataset.hoyolabCreds);
@@ -1335,7 +1347,413 @@ $('form-gacha-import').addEventListener('submit', async (e) => {
     return;
   }
 
+  state.wishHistoryCache.delete(account_id);
   $('modal-gacha-import').close();
   showToast(`Historial importado: ${data.new_wishes} tiradas nuevas · Pity actualizado`);
   await loadAllData();
+});
+
+// ============================================================================
+// MÓDULO HISTORIAL: ESTADÍSTICAS ESTILO PAIMON.MOE + TIMELINE CRONOLÓGICO
+// ============================================================================
+const BANNER_META = [
+  { group: 'character', title: 'Promocional de Personaje', maxPity: 90, has5050: true },
+  { group: 'weapon', title: 'Banner de Armas', maxPity: 80, has5050: false },
+  { group: 'standard', title: 'Banner Permanente', maxPity: 90, has5050: false },
+  { group: 'chronicled', title: 'Banner Recopilatorio', maxPity: 90, has5050: false }
+];
+
+const BANNER_LABEL_MAP = {
+  character: 'Promocional',
+  weapon: 'Armas',
+  standard: 'Permanente',
+  chronicled: 'Recopilatorio',
+  novice: 'Principiante'
+};
+
+const STANDARD_5STAR_SET = new Set([
+  'diluc', 'jean', 'mona', 'qiqi', 'keqing', 'tighnari', 'dehya', 'yumemizuki mizuki', 'yumemizuki'
+]);
+
+function getPityLuckClass(pity, maxPity = 90) {
+  const highThreshold = maxPity === 80 ? 63 : 70;
+  const midThreshold = maxPity === 80 ? 35 : 40;
+  if (pity >= highThreshold) return 'pity-luck-high';
+  if (pity >= midThreshold) return 'pity-luck-mid';
+  return 'pity-luck-good';
+}
+
+function syncHistoryAccountSelector() {
+  const sel = $('history-account-select');
+  if (!sel) return;
+  if (state.accounts.length === 0) {
+    sel.innerHTML = `<option value="">Sin cuentas</option>`;
+    state.historyAccountId = '';
+    return;
+  }
+  sel.innerHTML = state.accounts
+    .map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`)
+    .join('');
+
+  if (!state.historyAccountId || !state.accounts.some((a) => a.id === state.historyAccountId)) {
+    state.historyAccountId = state.accounts[0].id;
+  }
+  sel.value = state.historyAccountId;
+}
+
+async function fetchWishHistoryForAccount(accountId) {
+  if (state.wishHistoryCache.has(accountId)) {
+    return state.wishHistoryCache.get(accountId);
+  }
+
+  const allRows = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (from < 10000) {
+    const { data, error } = await supabase
+      .from('wish_history')
+      .select('wish_id, gacha_type, banner_group, item_name, item_type, rarity, wished_at')
+      .eq('account_id', accountId)
+      .order('wish_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) {
+      showToast(`Error cargando historial: ${error.message}`);
+      break;
+    }
+    if (!data || data.length === 0) break;
+    allRows.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  // Calcular pity exacto cronológicamente (más antiguo -> más nuevo) por cada banner_group
+  const pity5ByBanner = new Map();
+  const pity4ByBanner = new Map();
+  const enriched = allRows.map((row, idx) => {
+    const g = row.banner_group;
+    const p5 = (pity5ByBanner.get(g) || 0) + 1;
+    const p4 = (pity4ByBanner.get(g) || 0) + 1;
+
+    let displayPity = p5;
+    if (row.rarity === 5) {
+      pity5ByBanner.set(g, 0);
+      displayPity = p5;
+    } else {
+      pity5ByBanner.set(g, p5);
+    }
+
+    if (row.rarity === 4) {
+      pity4ByBanner.set(g, 0);
+      displayPity = p4;
+    } else if (row.rarity === 3) {
+      pity4ByBanner.set(g, p4);
+      displayPity = p5;
+    }
+
+    return {
+      ...row,
+      seq: idx + 1,
+      pity5: p5,
+      pity4: p4,
+      displayPity
+    };
+  });
+
+  state.wishHistoryCache.set(accountId, enriched);
+  return enriched;
+}
+
+function computeBannerStats(rows, meta) {
+  const bannerRows = rows.filter((r) => r.banner_group === meta.group);
+  const total = bannerRows.length;
+  if (total === 0) return null;
+
+  const fiveStars = [];
+  const fourStars = [];
+  const fourChars = [];
+  const fourWeapons = [];
+
+  let p5 = 0;
+  let p4 = 0;
+  let fiftyFiftyTotal = 0;
+  let fiftyFiftyWins = 0;
+  let isGuaranteedNext = false;
+
+  for (const r of bannerRows) {
+    p5++;
+    p4++;
+    if (r.rarity === 5) {
+      const isStandard = STANDARD_5STAR_SET.has(r.item_name.trim().toLowerCase());
+      let was5050Loss = false;
+      if (meta.has5050) {
+        if (!isGuaranteedNext) {
+          fiftyFiftyTotal++;
+          if (!isStandard) {
+            fiftyFiftyWins++;
+          } else {
+            was5050Loss = true;
+          }
+        }
+        isGuaranteedNext = isStandard;
+      }
+      fiveStars.push({ name: r.item_name, pity: p5, isStandardLoss: was5050Loss });
+      p5 = 0;
+    } else if (r.rarity === 4) {
+      fourStars.push(p4);
+      if (r.item_type === 'Character') fourChars.push(p4);
+      else fourWeapons.push(p4);
+      p4 = 0;
+    }
+  }
+
+  const avg = (arr) => (arr.length ? (arr.reduce((s, n) => s + n, 0) / arr.length).toFixed(2) : '—');
+  const pct = (n) => (total ? `${((n / total) * 100).toFixed(2)}%` : '0%');
+
+  return {
+    meta,
+    total,
+    currentPity5: p5,
+    currentPity4: p4,
+    fiveStars,
+    fiveAvg: avg(fiveStars.map((x) => x.pity)),
+    fivePct: pct(fiveStars.length),
+    fiftyFiftyWins,
+    fiftyFiftyTotal,
+    fiftyFiftyPct: fiftyFiftyTotal ? `${((fiftyFiftyWins / fiftyFiftyTotal) * 100).toFixed(2)}%` : '—',
+    fourCount: fourStars.length,
+    fourPct: pct(fourStars.length),
+    fourAvg: avg(fourStars),
+    fourCharCount: fourChars.length,
+    fourCharPct: pct(fourChars.length),
+    fourCharAvg: avg(fourChars),
+    fourWepCount: fourWeapons.length,
+    fourWepPct: pct(fourWeapons.length),
+    fourWepAvg: avg(fourWeapons)
+  };
+}
+
+function renderBannerStatCard(s) {
+  const pillsHtml = s.fiveStars.length
+    ? s.fiveStars
+        .slice()
+        .reverse()
+        .map(
+          (item) => `
+          <span class="five-star-pill ${item.isStandardLoss ? 'standard-loss' : ''}">
+            <span>${escapeHtml(item.name)}</span>
+            <span class="${getPityLuckClass(item.pity, s.meta.maxPity)}">${item.pity}</span>
+          </span>
+        `
+        )
+        .join('')
+    : `<span class="small muted">Aún no hay 5★ registrados en este banner.</span>`;
+
+  return `
+    <article class="banner-stat-card">
+      <div class="banner-stat-head">
+        <h3>${escapeHtml(s.meta.title)}</h3>
+        <span class="small muted">${s.total} tiradas · Pity ${s.currentPity5}/${s.meta.maxPity}</span>
+      </div>
+
+      <table class="banner-stat-table">
+        <thead>
+          <tr>
+            <th>Rareza</th>
+            <th>Total</th>
+            <th>%</th>
+            <th>Pity AVG</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="row-5star">
+            <td>5 ★</td>
+            <td>${s.fiveStars.length}</td>
+            <td>${s.fivePct}</td>
+            <td>${s.fiveAvg}</td>
+          </tr>
+          ${
+            s.meta.has5050 && s.fiftyFiftyTotal > 0
+              ? `
+            <tr class="row-5star-sub">
+              <td class="stat-indent">↳ Ganados 50/50</td>
+              <td>${s.fiftyFiftyWins}</td>
+              <td>${s.fiftyFiftyPct}</td>
+              <td></td>
+            </tr>
+          `
+              : ''
+          }
+          <tr class="row-4star">
+            <td>4 ★</td>
+            <td>${s.fourCount}</td>
+            <td>${s.fourPct}</td>
+            <td>${s.fourAvg}</td>
+          </tr>
+          <tr class="row-4star-sub">
+            <td class="stat-indent">↳ Personajes</td>
+            <td>${s.fourCharCount}</td>
+            <td>${s.fourCharPct}</td>
+            <td>${s.fourCharAvg}</td>
+          </tr>
+          <tr class="row-4star-sub">
+            <td class="stat-indent">↳ Armas</td>
+            <td>${s.fourWepCount}</td>
+            <td>${s.fourWepPct}</td>
+            <td>${s.fourWepAvg}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="five-star-pills">${pillsHtml}</div>
+    </article>
+  `;
+}
+
+async function renderHistoryModule() {
+  syncHistoryAccountSelector();
+  const accountId = state.historyAccountId;
+
+  if (!accountId) {
+    $('history-stats-grid').innerHTML = '';
+    $('history-list-wrap').innerHTML = `<div class="empty-state">Creá una cuenta en <strong>Cuentas</strong> para empezar a importar tu historial.</div>`;
+    $('history-load-more-wrap').classList.add('hidden');
+    return;
+  }
+
+  $('history-list-wrap').innerHTML = `<div class="empty-state">Cargando historial de tiradas...</div>`;
+  const allRows = await fetchWishHistoryForAccount(accountId);
+
+  // 1. Renderizar tarjetas de estadísticas por banner estilo Paimon.moe
+  const statCards = BANNER_META.map((m) => computeBannerStats(allRows, m)).filter(Boolean);
+  $('history-stats-grid').innerHTML = statCards.length
+    ? statCards.map((s) => renderBannerStatCard(s)).join('')
+    : `
+      <div class="empty-state" style="grid-column: 1 / -1;">
+        Esta cuenta todavía no tiene tiradas importadas. Tocá <strong>↻ Importar historial</strong> arriba para traer tus deseos desde Genshin.
+      </div>
+    `;
+
+  // 2. Filtrar y ordenar historial cronológico
+  const search = state.filters.historySearch.trim().toLowerCase();
+  let filtered = allRows.filter((r) => {
+    if (state.filters.historyBanner !== 'all' && r.banner_group !== state.filters.historyBanner) return false;
+    if (state.filters.historyRarity !== 'all' && String(r.rarity) !== state.filters.historyRarity) return false;
+    if (state.filters.historyType !== 'all' && r.item_type !== state.filters.historyType) return false;
+    if (search && !r.item_name.toLowerCase().includes(search)) return false;
+    return true;
+  });
+
+  if (state.filters.historySort === 'newest') {
+    filtered = filtered.slice().reverse();
+  } else if (state.filters.historySort === 'pity_desc') {
+    filtered = filtered.slice().sort((a, b) => b.displayPity - a.displayPity);
+  }
+
+  $('history-count-badge').textContent = `${filtered.length} de ${allRows.length} tiradas`;
+
+  if (filtered.length === 0) {
+    $('history-list-wrap').innerHTML = `<div class="empty-state">No hay tiradas que coincidan con los filtros seleccionados.</div>`;
+    $('history-load-more-wrap').classList.add('hidden');
+    return;
+  }
+
+  const slice = filtered.slice(0, state.historyVisibleLimit);
+  const rowsHtml = slice
+    .map((r) => {
+      const dateStr = new Date(r.wished_at).toLocaleString('es-AR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+      const maxPity = r.banner_group === 'weapon' ? 80 : 90;
+      const pityCell =
+        r.rarity === 5
+          ? `<span class="${getPityLuckClass(r.displayPity, maxPity)}">${r.displayPity}</span>`
+          : r.rarity === 4
+            ? `<span style="color:var(--electro)">${r.displayPity}</span>`
+            : `<span class="muted">${r.displayPity}</span>`;
+
+      return `
+        <tr class="wish-row-${r.rarity}">
+          <td class="muted">${dateStr}</td>
+          <td class="wish-name-${r.rarity}">${escapeHtml(r.item_name)}</td>
+          <td>${'★'.repeat(r.rarity)}</td>
+          <td>${escapeHtml(BANNER_LABEL_MAP[r.banner_group] || r.banner_group)}</td>
+          <td class="muted">${r.item_type === 'Character' ? 'Personaje' : 'Arma'}</td>
+          <td>${pityCell}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  $('history-list-wrap').innerHTML = `
+    <table class="matrix-table">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Nombre</th>
+          <th>Rareza</th>
+          <th>Banner</th>
+          <th>Tipo</th>
+          <th>Pity</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  `;
+
+  $('history-load-more-wrap').classList.toggle('hidden', filtered.length <= state.historyVisibleLimit);
+}
+
+// Listeners de Historial
+$('history-account-select').addEventListener('change', (e) => {
+  state.historyAccountId = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('btn-history-import').addEventListener('click', () => {
+  if (!state.historyAccountId) {
+    return showToast('Creá una cuenta primero en el módulo Cuentas.');
+  }
+  openGachaImportModal(state.historyAccountId);
+});
+
+$('history-search').addEventListener('input', (e) => {
+  state.filters.historySearch = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('history-banner-filter').addEventListener('change', (e) => {
+  state.filters.historyBanner = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('history-rarity-filter').addEventListener('change', (e) => {
+  state.filters.historyRarity = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('history-type-filter').addEventListener('change', (e) => {
+  state.filters.historyType = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('history-sort-filter').addEventListener('change', (e) => {
+  state.filters.historySort = e.target.value;
+  state.historyVisibleLimit = 100;
+  renderHistoryModule();
+});
+
+$('btn-history-load-more').addEventListener('click', () => {
+  state.historyVisibleLimit += 100;
+  renderHistoryModule();
 });
