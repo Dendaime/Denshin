@@ -1,0 +1,19 @@
+{
+  "name": "Denshin · Genshin Impact Companion",
+  "short_name": "Denshin",
+  "description": "Companion personal multi-cuenta para Genshin Impact: recursos, pity y roster de personajes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1018",
+  "theme_color": "#0d1018",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

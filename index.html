@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0d1018" />
+  <title>Denshin · Genshin Impact Companion</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
+  <section id="config-warning" class="center-screen hidden">
+    <div class="auth-card">
+      <div class="brand-mark">✦</div>
+      <h1>Configurá Supabase</h1>
+      <p class="muted">
+        Editá <code>config.js</code> y pegá tu <strong>SUPABASE_URL</strong> y tu
+        <strong>SUPABASE_ANON_KEY</strong> desde <em>Project Settings → API</em>.
+      </p>
+    </div>
+  </section>
+
+  <!-- PANTALLA DE LOGIN PRIVADO -->
+  <section id="auth-screen" class="center-screen hidden">
+    <form id="login-form" class="auth-card">
+      <div class="brand-mark">✦</div>
+      <h1>Denshin</h1>
+      <p class="muted">Companion personal de Genshin Impact</p>
+
+      <label class="field">
+        <span>Email</span>
+        <input id="login-email" type="email" autocomplete="username" required placeholder="tu@email.com" />
+      </label>
+
+      <label class="field">
+        <span>Contraseña</span>
+        <input id="login-password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+      </label>
+
+      <p id="login-error" class="form-error hidden"></p>
+
+      <button id="login-submit" type="submit" class="btn btn-primary btn-full">
+        Iniciar sesión
+      </button>
+    </form>
+  </section>
+
+  <!-- APLICACIÓN PRINCIPAL -->
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-inline">✦ Denshin</span>
+        <nav class="module-nav" aria-label="Módulos principales">
+          <button class="nav-tab active" data-module="accounts">
+            Módulo 1 · Cuentas y Pity
+          </button>
+          <button class="nav-tab" data-module="roster">
+            Módulo 2 · Roster y Constelaciones
+          </button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <span id="user-email-badge" class="user-badge"></span>
+        <button id="btn-logout" class="btn btn-ghost btn-sm">Salir</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ================================================================ -->
+      <!-- MÓDULO 1: GESTIÓN MULTI-CUENTA, RECURSOS EN MANO Y PITY          -->
+      <!-- ================================================================ -->
+      <section id="module-accounts" class="module-view">
+        <div class="section-header">
+          <div>
+            <h2>Cuentas, Recursos en Mano y Pity</h2>
+            <p class="muted">
+              Registro manual rápido de deseos/pity y sincronización manual bajo demanda con HoYoLAB.
+            </p>
+          </div>
+          <div class="section-actions">
+            <select id="accounts-status-filter" class="input-sm" aria-label="Filtrar por estado">
+              <option value="all">Todas las cuentas</option>
+              <option value="active">Solo activas</option>
+              <option value="hiatus">En hiatus</option>
+              <option value="for_sale">En venta</option>
+              <option value="sold">Vendidas</option>
+              <option value="archived">Archivadas</option>
+            </select>
+            <button id="btn-new-account" class="btn btn-primary">+ Nueva cuenta</button>
+          </div>
+        </div>
+
+        <div id="accounts-summary" class="summary-grid"></div>
+        <div id="accounts-grid" class="accounts-grid"></div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- MÓDULO 2: ROSTER DE PERSONAJES Y CONSTELACIONES MULTI-CUENTA     -->
+      <!-- ================================================================ -->
+      <section id="module-roster" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Roster de Personajes y Constelaciones</h2>
+            <p class="muted">
+              Matriz comparativa multi-cuenta. Tocá cualquier celda para editar manualmente o sincronizá desde HoYoLAB.
+            </p>
+          </div>
+          <div class="section-actions">
+            <button id="btn-new-character" class="btn btn-secondary">+ Personaje manual</button>
+          </div>
+        </div>
+
+        <div class="roster-toolbar">
+          <input
+            id="roster-search"
+            type="search"
+            class="input-sm"
+            placeholder="Buscar personaje..."
+          />
+
+          <div id="element-filters" class="pill-group" role="group" aria-label="Filtrar por elemento">
+            <button class="pill active" data-element="all">Todos</button>
+            <button class="pill el-pyro" data-element="Pyro">Pyro</button>
+            <button class="pill el-hydro" data-element="Hydro">Hydro</button>
+            <button class="pill el-anemo" data-element="Anemo">Anemo</button>
+            <button class="pill el-electro" data-element="Electro">Electro</button>
+            <button class="pill el-dendro" data-element="Dendro">Dendro</button>
+            <button class="pill el-cryo" data-element="Cryo">Cryo</button>
+            <button class="pill el-geo" data-element="Geo">Geo</button>
+          </div>
+
+          <div class="roster-toolbar-right">
+            <select id="roster-account-filter" class="input-sm" aria-label="Filtrar por cuenta">
+              <option value="all">Todas las cuentas</option>
+            </select>
+            <select id="roster-owned-filter" class="input-sm" aria-label="Filtrar por estado">
+              <option value="all">Todos los estados</option>
+              <option value="owned">Solo obtenidos</option>
+              <option value="missing">Sin obtener</option>
+              <option value="c6">Solo C6</option>
+            </select>
+            <label class="checkbox-inline">
+              <input id="roster-show-traveler" type="checkbox" />
+              <span>Mostrar Viajero</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="roster-sync-bar" class="sync-bar"></div>
+        <div id="roster-matrix-wrap" class="matrix-wrap"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: CREAR / EDITAR CUENTA -->
+  <dialog id="modal-account" class="modal">
+    <form id="form-account" method="dialog" class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-account-title">Nueva cuenta</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-account">✕</button>
+      </div>
+
+      <input type="hidden" id="acc-id" />
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Nombre de cuenta *</span>
+          <input id="acc-name" required placeholder="Ej: Den (Principal)" />
+        </label>
+        <label class="field">
+          <span>Orden</span>
+          <input id="acc-sort" type="number" value="0" />
+        </label>
+        <label class="field">
+          <span>UID (9 dígitos)</span>
+          <input id="acc-uid" inputmode="numeric" placeholder="Ej: 612345678" />
+        </label>
+        <label class="field">
+          <span>Servidor (auto por UID)</span>
+          <select id="acc-server">
+            <option value="">Sin definir</option>
+            <option value="os_usa">América (os_usa)</option>
+            <option value="os_euro">Europa (os_euro)</option>
+            <option value="os_asia">Asia (os_asia)</option>
+            <option value="os_cht">TW / HK / MO (os_cht)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Estado</span>
+          <select id="acc-status">
+            <option value="active">Activa</option>
+            <option value="hiatus">En hiatus indefinido</option>
+            <option value="for_sale">En venta</option>
+            <option value="sold">Cuenta vendida</option>
+            <option value="archived">Archivada</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Próximo objetivo</span>
+          <input id="acc-target" placeholder="Ej: Taritsa 7.3" />
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Nota de situación</span>
+        <input id="acc-note" placeholder="Ej: Activa / En hiatus / etc." />
+      </label>
+
+      <h4 class="form-section-title">Recursos en mano (carga manual)</h4>
+      <div class="form-grid form-grid-4">
+        <label class="field">
+          <span>Deseos totales</span>
+          <input id="acc-wishes" type="number" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Protogemas</span>
+          <input id="acc-primos" type="number" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>D. Entrelazados</span>
+          <input id="acc-intertwined" type="number" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>E. Destinados</span>
+          <input id="acc-acquaint" type="number" min="0" value="0" />
+        </label>
+      </div>
+
+      <h4 class="form-section-title">Banner Promocional de Personaje</h4>
+      <div class="form-grid form-grid-4">
+        <label class="field">
+          <span>Pity (vacío = Sin info)</span>
+          <input id="acc-char-pity" type="number" min="0" max="90" placeholder="Sin info" />
+        </label>
+        <label class="field">
+          <span>Asegurado</span>
+          <select id="acc-char-guaranteed">
+            <option value="">Sin información</option>
+            <option value="false">No (50/50)</option>
+            <option value="true">Sí (Asegurado)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>50/50 perdidos seguidos</span>
+          <select id="acc-char-losses">
+            <option value="0">0</option>
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3 (Capturando Radiancia)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Último 5★ promocional</span>
+          <input id="acc-char-last" placeholder="Ej: Furina" />
+        </label>
+      </div>
+
+      <h4 class="form-section-title">Banner de Armas</h4>
+      <div class="form-grid form-grid-4">
+        <label class="field">
+          <span>Pity (vacío = Sin info)</span>
+          <input id="acc-weapon-pity" type="number" min="0" max="80" placeholder="Sin info" />
+        </label>
+        <label class="field">
+          <span>Asegurado</span>
+          <select id="acc-weapon-guaranteed">
+            <option value="">Sin información</option>
+            <option value="false">No</option>
+            <option value="true">Sí</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Senda Divina</span>
+          <select id="acc-weapon-fate">
+            <option value="">Sin información</option>
+            <option value="0">0 / 1</option>
+            <option value="1">1 / 1 (Asegurada)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Último 5★ armas</span>
+          <input id="acc-weapon-last" placeholder="Opcional" />
+        </label>
+      </div>
+
+      <h4 class="form-section-title">Banner Permanente y Recopilatorio</h4>
+      <div class="form-grid form-grid-4">
+        <label class="field">
+          <span>Pity Permanente</span>
+          <input id="acc-std-pity" type="number" min="0" max="90" placeholder="Sin info" />
+        </label>
+        <label class="field">
+          <span>Último 5★ Perm.</span>
+          <input id="acc-std-last" placeholder="Opcional" />
+        </label>
+        <label class="field">
+          <span>Pity Recopilatorio</span>
+          <input id="acc-chron-pity" type="number" min="0" max="90" placeholder="Sin info" />
+        </label>
+        <label class="field">
+          <span>Último 5★ Recop.</span>
+          <input id="acc-chron-last" placeholder="Opcional" />
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btn-delete-account" class="btn btn-danger hidden">Eliminar cuenta</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-account">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar cambios</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: CREDENCIALES HOYOLAB POR CUENTA -->
+  <dialog id="modal-hoyolab" class="modal">
+    <form id="form-hoyolab" method="dialog" class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-hoyolab-title">Cookies de HoYoLAB</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-hoyolab">✕</button>
+      </div>
+      <p class="muted small">
+        Solo lectura bajo demanda (<code>character/list</code>). Las cookies se guardan en una tabla
+        aislada con RLS y nunca se muestran de vuelta en el navegador.
+      </p>
+
+      <input type="hidden" id="hoyo-account-id" />
+
+      <label class="field">
+        <span>ltuid_v2 *</span>
+        <input id="hoyo-ltuid" required placeholder="Ej: 123456789" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>ltoken_v2 *</span>
+        <input id="hoyo-ltoken" type="password" required placeholder="v2_..." autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>cookie_token_v2 (opcional)</span>
+        <input id="hoyo-cookie-token" type="password" placeholder="Opcional" autocomplete="off" />
+      </label>
+
+      <div class="modal-footer">
+        <button type="button" id="btn-delete-hoyolab" class="btn btn-danger hidden">Quitar cookies</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-hoyolab">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar cookies</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- MODAL: AGREGAR PERSONAJE MANUAL -->
+  <dialog id="modal-character" class="modal">
+    <form id="form-character" method="dialog" class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Agregar personaje manual</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-character">✕</button>
+      </div>
+      <label class="field">
+        <span>Nombre *</span>
+        <input id="char-name" required placeholder="Ej: Furina" />
+      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span>Elemento *</span>
+          <select id="char-element" required>
+            <option value="Pyro">Pyro</option>
+            <option value="Hydro">Hydro</option>
+            <option value="Anemo">Anemo</option>
+            <option value="Electro">Electro</option>
+            <option value="Dendro">Dendro</option>
+            <option value="Cryo">Cryo</option>
+            <option value="Geo">Geo</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Rareza</span>
+          <select id="char-rarity">
+            <option value="5">5★</option>
+            <option value="4">4★</option>
+          </select>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-character">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Agregar</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- TOAST DE NOTIFICACIONES -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
