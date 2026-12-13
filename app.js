@@ -1956,7 +1956,16 @@ async function fetchDiaryFromHoyolab(forceRefresh = false) {
   btn.textContent = orig;
 
   if (error || data?.error || !data?.diary) {
-    showToast(error?.message || data?.error || 'No se pudo consultar el Diario del Viajero');
+    let msg = data?.error || error?.message || 'No se pudo consultar el Diario del Viajero';
+    if (error?.context && typeof error.context.json === 'function') {
+      try {
+        const body = await error.context.json();
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignorar si no es JSON
+      }
+    }
+    showToast(msg);
     return;
   }
 

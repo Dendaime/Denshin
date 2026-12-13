@@ -238,10 +238,8 @@ Deno.serve(async (req: Request) => {
       const m = Number.isInteger(Number(month)) ? Number(month) : 0;
       const qs = new URLSearchParams({
         month: String(m),
-        bind_uid: roleId,
-        bind_region: server,
-        bbs_presentation_style: 'fullscreen',
-        bbs_auth_required: 'true',
+        uid: roleId,
+        region: server,
         lang: 'es-es'
       });
 
@@ -250,28 +248,28 @@ Deno.serve(async (req: Request) => {
         headers: {
           'Cookie': cookieHeader,
           'x-rpc-language': 'es-es',
+          'x-rpc-app_version': '1.5.0',
+          'x-rpc-client_type': '5',
           'Referer': 'https://act.hoyolab.com/',
-          'Origin': 'https://act.hoyolab.com'
+          'Origin': 'https://act.hoyolab.com',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
         }
       });
 
       const diaryJson = await diaryRes.json();
       if (diaryJson.retcode !== 0 || !diaryJson.data) {
         if (diaryJson.retcode === -100 && !creds.cookie_token_v2) {
-          return jsonResponse(
-            {
-              error:
-                'El Diario del Viajero requiere también la cookie cookie_token_v2. Agregala en Cuentas → Cookies HoYoLAB.'
-            },
-            400
-          );
+          return jsonResponse({
+            ok: false,
+            error:
+              'El Diario del Viajero requiere también la cookie cookie_token_v2. Agregala en Cuentas → Cookies HoYoLAB.'
+          });
         }
-        return jsonResponse(
-          {
-            error: `HoYoLAB Diario respondió retcode ${diaryJson.retcode}: ${diaryJson.message || 'Error desconocido'}`
-          },
-          502
-        );
+        return jsonResponse({
+          ok: false,
+          error: `HoYoLAB Diario respondió retcode ${diaryJson.retcode}: ${diaryJson.message || 'Error desconocido'}`
+        });
       }
 
       return jsonResponse({
