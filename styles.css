@@ -1036,3 +1036,368 @@ input:focus, select:focus {
     text-align: center;
   }
 }
+
+/* ========================================================================== */
+/* MODAL DETALLE DE PERSONAJE ESTILO HOYOLAB                                  */
+/* ========================================================================== */
+.char-name-btn {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.char-name-btn:hover {
+  color: var(--gold);
+}
+
+.modal-wide {
+  max-width: 1020px;
+}
+
+.char-detail-card {
+  padding: 18px 20px 22px;
+  background: linear-gradient(155deg, #1c1824 0%, #121622 100%);
+  border: 1px solid rgba(230, 194, 120, 0.28);
+}
+
+.char-detail-card.theme-Pyro { background: linear-gradient(155deg, #2c1518 0%, #141118 100%); }
+.char-detail-card.theme-Hydro { background: linear-gradient(155deg, #132136 0%, #0f1420 100%); }
+.char-detail-card.theme-Anemo { background: linear-gradient(155deg, #122929 0%, #0f161b 100%); }
+.char-detail-card.theme-Electro { background: linear-gradient(155deg, #221633 0%, #12111c 100%); }
+.char-detail-card.theme-Dendro { background: linear-gradient(155deg, #192917 0%, #101614 100%); }
+.char-detail-card.theme-Cryo { background: linear-gradient(155deg, #152633 0%, #101620 100%); }
+.char-detail-card.theme-Geo { background: linear-gradient(155deg, #2b2214 0%, #151412 100%); }
+
+.char-detail-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.char-detail-account-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hoyo-sheet-top {
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.hoyo-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hoyo-portrait-wrap {
+  position: relative;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, 0.1), rgba(0, 0, 0, 0.35));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  min-height: 290px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hoyo-portrait-img {
+  width: 100%;
+  height: 310px;
+  object-fit: cover;
+  object-position: top center;
+  display: block;
+}
+
+.hoyo-const-rail {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hoyo-const-node {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(13, 16, 24, 0.78);
+  border: 1px solid rgba(230, 194, 120, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.hoyo-const-node.locked {
+  opacity: 0.45;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.hoyo-const-node img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.hoyo-friendship {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.hoyo-skills-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hoyo-skill-chip {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hoyo-skill-chip img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.hoyo-skill-lvl {
+  position: absolute;
+  bottom: -4px;
+  right: -3px;
+  background: #0d1018;
+  border: 1px solid rgba(230, 194, 120, 0.5);
+  color: var(--text);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+
+.hoyo-right-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hoyo-header-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hoyo-char-name {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.hoyo-lvl-pill {
+  background: rgba(230, 194, 120, 0.18);
+  color: var(--gold);
+  border: 1px solid rgba(230, 194, 120, 0.4);
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.hoyo-stars {
+  color: var(--gold);
+  letter-spacing: 2px;
+  font-size: 0.9rem;
+}
+
+.hoyo-panel {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.hoyo-panel-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--gold);
+  margin: 0 0 10px;
+}
+
+.hoyo-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+}
+
+.hoyo-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding-bottom: 5px;
+}
+
+.hoyo-stat-name {
+  color: var(--muted);
+}
+
+.hoyo-stat-val {
+  font-weight: 700;
+  text-align: right;
+}
+
+.hoyo-stat-sub {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--anemo);
+  font-weight: 500;
+}
+
+.hoyo-weapon-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hoyo-weapon-icon-wrap {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(230, 194, 120, 0.3), rgba(230, 194, 120, 0.08));
+  border: 1px solid rgba(230, 194, 120, 0.45);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hoyo-weapon-icon-wrap img {
+  width: 50px;
+  height: 50px;
+  object-fit: contain;
+}
+
+.hoyo-refine-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  background: rgba(13, 16, 24, 0.88);
+  color: var(--gold);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.hoyo-artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.hoyo-art-card {
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hoyo-art-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.hoyo-art-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.hoyo-art-icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.hoyo-art-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--gold);
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.hoyo-art-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.hoyo-art-sub strong {
+  color: var(--text);
+}
+
+.hoyo-roll-tag {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(230, 194, 120, 0.16);
+  color: var(--gold);
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  .hoyo-sheet-top {
+    grid-template-columns: 1fr;
+  }
+  .hoyo-stats-grid {
+    grid-template-columns: 1fr;
+  }
+  .hoyo-artifacts-grid {
+    grid-template-columns: repeat(5, 210px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 6px;
+  }
+}

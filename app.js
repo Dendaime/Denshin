@@ -818,10 +818,10 @@ function renderRosterModule() {
       return `
         <tr>
           <td class="sticky-col">
-            <div class="char-cell">
+            <button class="char-name-btn" data-open-char-detail="${ch.id}" title="Ver detalle estilo HoYoLAB">
               ${ch.icon_url ? `<img class="char-avatar" src="${escapeHtml(ch.icon_url)}" alt="" loading="lazy" />` : ''}
               <span>${escapeHtml(ch.name)}</span>
-            </div>
+            </button>
           </td>
           <td><span class="el-tag el-${escapeHtml(ch.element)}">${escapeHtml(ch.element)}</span></td>
           ${cells}
@@ -845,6 +845,9 @@ function renderRosterModule() {
 }
 
 $('roster-matrix-wrap').addEventListener('click', async (e) => {
+  const detailBtn = e.target.closest('[data-open-char-detail]');
+  if (detailBtn) return openCharDetailModal(detailBtn.dataset.openCharDetail);
+
   const btn = e.target.closest('[data-toggle-cell]');
   if (!btn) return;
 
@@ -946,3 +949,258 @@ document.querySelectorAll('[data-close-modal]').forEach((btn) => {
 });
 
 initAuth();
+
+// ============================================================================
+// MODAL DETALLE DE PERSONAJE ESTILO HOYOLAB (character/detail)
+// ============================================================================
+const detailCache = new Map(); // `${account_id}:${avatar_id}` -> { detail, property_map }
+let activeDetailCharId = null;
+
+function getPropName(propMap, propType) {
+  const entry = propMap?.[String(propType)];
+  if (entry?.name) return entry.name;
+  const fallback = {
+    1: 'Vida Base', 2: 'Vida', 3: 'Vida %', 4: 'ATQ Base', 5: 'ATQ', 6: 'ATQ %',
+    7: 'DEF Base', 8: 'DEF', 9: 'DEF %', 20: 'Prob. CRIT', 22: 'Daño CRIT',
+    23: 'Recarga de Energía', 26: 'Bono de Curación', 27: 'Bono de Curación recibida',
+    28: 'Maestría Elemental', 30: 'Bono de Daño Físico', 40: 'Bono de Daño Pyro',
+    41: 'Bono de Daño Electro', 42: 'Bono de Daño Hydro', 43: 'Bono de Daño Dendro',
+    44: 'Bono de Daño Anemo', 45: 'Bono de Daño Geo', 46: 'Bono de Daño Cryo',
+    2000: 'Vida Máx.', 2001: 'ATQ', 2002: 'DEF'
+  };
+  return fallback[propType] || `Stat ${propType}`;
+}
+
+async function openCharDetailModal(characterId) {
+  const ch = state.characters.find((c) => c.id === characterId);
+  if (!ch) return;
+  activeDetailCharId = characterId;
+
+  const card = $('char-detail-card');
+  card.className = `modal-card char-detail-card theme-${ch.element || 'Pyro'}`;
+
+  // Cuentas que tienen este personaje y HoYoLAB vinculado
+  const candidateAccounts = state.accounts.filter((a) => {
+    const owned = state.accountCharacters.get(`${a.id}:${ch.id}`)?.owned;
+    const hasCreds = state.syncStatusMap.get(a.id)?.has_hoyolab_credentials;
+    return owned && a.uid && hasCreds;
+  });
+
+  const selectEl = $('detail-account-select');
+  if (candidateAccounts.length === 0) {
+    selectEl.innerHTML = `<option value="">Sin cuentas vinculadas</option>`;
+    $('char-detail-body').innerHTML = `
+      <div class="empty-state">
+        Ninguna cuenta con HoYoLAB configurado tiene a <strong>${escapeHtml(ch.name)}</strong> sincronizado todavía.
+      </div>
+    `;
+    $('modal-char-detail').showModal();
+    return;
+  }
+
+  selectEl.innerHTML = candidateAccounts
+    .map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`)
+    .join('');
+
+  if (state.filters.rosterAccount !== 'all' && candidateAccounts.some((a) => a.id === state.filters.rosterAccount)) {
+    selectEl.value = state.filters.rosterAccount;
+  }
+
+  $('modal-char-detail').showModal();
+  await loadAndRenderCharDetail(selectEl.value, ch);
+}
+
+$('detail-account-select').addEventListener('change', async (e) => {
+  const ch = state.characters.find((c) => c.id === activeDetailCharId);
+  if (ch && e.target.value) {
+    await loadAndRenderCharDetail(e.target.value, ch);
+  }
+});
+
+async function loadAndRenderCharDetail(accountId, ch) {
+  const bodyEl = $('char-detail-body');
+  if (!ch.hoyolab_avatar_id) {
+    bodyEl.innerHTML = `
+      <div class="empty-state">
+        Este personaje fue agregado manualmente y no tiene ID de HoYoLAB. Sincronizá el Roster desde HoYoLAB para ver su build completa.
+      </div>
+    `;
+    return;
+  }
+
+  const cacheKey = `${accountId}:${ch.hoyolab_avatar_id}`;
+  if (detailCache.has(cacheKey)) {
+    renderCharDetailSheet(detailCache.get(cacheKey), ch);
+    return;
+  }
+
+  bodyEl.innerHTML = `<div class="empty-state">Cargando build de <strong>${escapeHtml(ch.name)}</strong> desde HoYoLAB...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      account_id: accountId,
+      mode: 'character_detail',
+      avatar_id: ch.hoyolab_avatar_id
+    }
+  });
+
+  if (error || data?.error || !data?.detail) {
+    bodyEl.innerHTML = `
+      <div class="empty-state">
+        No se pudo cargar el detalle: ${escapeHtml(error?.message || data?.error || 'Error desconocido')}
+      </div>
+    `;
+    return;
+  }
+
+  detailCache.set(cacheKey, data);
+  renderCharDetailSheet(data, ch);
+}
+
+function renderCharDetailSheet({ detail, property_map }, ch) {
+  const base = detail.base || {};
+  const weapon = detail.weapon || null;
+  const relics = detail.relics || [];
+  const constellations = detail.constellations || [];
+  const skills = detail.skills || [];
+  const props = detail.selected_properties || [];
+
+  const stars = '★'.repeat(base.rarity >= 5 ? 5 : 4);
+  const portraitUrl = base.image || base.icon || ch.icon_url || '';
+
+  const constHtml = constellations
+    .map(
+      (c) => `
+      <div class="hoyo-const-node ${c.is_actived ? '' : 'locked'}" title="${escapeHtml(c.name)}">
+        ${c.icon ? `<img src="${escapeHtml(c.icon)}" alt="C${c.pos}" />` : `C${c.pos}`}
+      </div>
+    `
+    )
+    .join('');
+
+  const skillsHtml = skills
+    .map(
+      (s) => `
+      <div class="hoyo-skill-chip" title="${escapeHtml(s.name)} (Niv. ${s.level})">
+        ${s.icon ? `<img src="${escapeHtml(s.icon)}" alt="" />` : ''}
+        <span class="hoyo-skill-lvl">${s.level}</span>
+      </div>
+    `
+    )
+    .join('');
+
+  const statsHtml = props
+    .map((p) => {
+      const name = getPropName(property_map, p.property_type);
+      const hasBreakdown = p.base && p.add && p.add !== '0';
+      return `
+        <div class="hoyo-stat-row">
+          <span class="hoyo-stat-name">${escapeHtml(name)}</span>
+          <span class="hoyo-stat-val">
+            ${escapeHtml(p.final)}
+            ${hasBreakdown ? `<span class="hoyo-stat-sub">${escapeHtml(p.base)} + ${escapeHtml(p.add)}</span>` : ''}
+          </span>
+        </div>
+      `;
+    })
+    .join('');
+
+  const weaponHtml = weapon
+    ? `
+      <div class="hoyo-weapon-box">
+        <div class="hoyo-weapon-icon-wrap">
+          ${weapon.icon ? `<img src="${escapeHtml(weapon.icon)}" alt="" />` : ''}
+          <span class="hoyo-refine-badge">R${weapon.affix_level ?? 1}</span>
+        </div>
+        <div>
+          <div><strong>${escapeHtml(weapon.name)}</strong> <span class="hoyo-lvl-pill">Niv. ${weapon.level}</span></div>
+          <div class="small muted">
+            ${weapon.main_property ? `${escapeHtml(getPropName(property_map, weapon.main_property.property_type))}: ${escapeHtml(weapon.main_property.final)}` : ''}
+            ${weapon.sub_property ? ` · ${escapeHtml(getPropName(property_map, weapon.sub_property.property_type))}: ${escapeHtml(weapon.sub_property.final)}` : ''}
+          </div>
+        </div>
+      </div>
+    `
+    : `<span class="small muted">Sin información de arma.</span>`;
+
+  const relicsHtml = relics.length
+    ? relics
+        .map((r) => {
+          const rStars = '★'.repeat(r.rarity || 5);
+          const subsHtml = (r.sub_property_list || [])
+            .map(
+              (sub) => `
+              <div class="hoyo-art-sub">
+                <span>
+                  ${escapeHtml(getPropName(property_map, sub.property_type))}
+                  ${sub.times > 0 ? `<span class="hoyo-roll-tag">${sub.times}</span>` : ''}
+                </span>
+                <strong>+${escapeHtml(sub.value)}</strong>
+              </div>
+            `
+            )
+            .join('');
+
+          return `
+            <div class="hoyo-art-card">
+              <div class="hoyo-art-head">
+                <div>
+                  <div class="hoyo-art-name">${escapeHtml(r.name)}</div>
+                  <div class="small muted">Niv. ${r.level} · <span style="color:var(--gold)">${rStars}</span></div>
+                </div>
+                ${r.icon ? `<img class="hoyo-art-icon" src="${escapeHtml(r.icon)}" alt="" />` : ''}
+              </div>
+              ${
+                r.main_property
+                  ? `
+                <div class="hoyo-art-main">
+                  <span>${escapeHtml(getPropName(property_map, r.main_property.property_type))}</span>
+                  <span>${escapeHtml(r.main_property.value)}</span>
+                </div>
+              `
+                  : ''
+              }
+              <div>${subsHtml}</div>
+            </div>
+          `;
+        })
+        .join('')
+    : `<div class="small muted">Sin artefactos equipados.</div>`;
+
+  $('char-detail-body').innerHTML = `
+    <div class="hoyo-sheet-top">
+      <div class="hoyo-left-col">
+        <div class="hoyo-portrait-wrap">
+          ${portraitUrl ? `<img class="hoyo-portrait-img" src="${escapeHtml(portraitUrl)}" alt="${escapeHtml(base.name || ch.name)}" />` : ''}
+          <div class="hoyo-const-rail">${constHtml}</div>
+        </div>
+        <div class="hoyo-friendship">Amistad: <strong>${base.fetter ?? '—'}</strong> · Constelación: <strong>C${base.actived_constellation_num ?? 0}</strong></div>
+        <div class="hoyo-skills-row">${skillsHtml}</div>
+      </div>
+
+      <div class="hoyo-right-col">
+        <div class="hoyo-header-row">
+          <span class="el-tag el-${escapeHtml(base.element || ch.element)}">${escapeHtml(base.element || ch.element)}</span>
+          <h3 class="hoyo-char-name">${escapeHtml(base.name || ch.name)}</h3>
+          <span class="hoyo-lvl-pill">Niv. ${base.level ?? '—'}</span>
+          <span class="hoyo-stars">${stars}</span>
+        </div>
+
+        <div class="hoyo-panel">
+          <div class="hoyo-panel-title">Atributos del personaje</div>
+          <div class="hoyo-stats-grid">${statsHtml}</div>
+        </div>
+
+        <div class="hoyo-panel">
+          <div class="hoyo-panel-title">Arma</div>
+          ${weaponHtml}
+        </div>
+      </div>
+    </div>
+
+    <div class="hoyo-panel" style="margin-top:14px;">
+      <div class="hoyo-panel-title">Artefactos</div>
+      <div class="hoyo-artifacts-grid">${relicsHtml}</div>
+    </div>
+  `;
+}

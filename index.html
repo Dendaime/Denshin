@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -428,9 +428,23 @@
     </form>
   </dialog>
 
+  <!-- MODAL: DETALLE DE PERSONAJE ESTILO HOYOLAB -->
+  <dialog id="modal-char-detail" class="modal modal-wide">
+    <div id="char-detail-card" class="modal-card char-detail-card">
+      <div class="char-detail-topbar">
+        <div class="char-detail-account-bar">
+          <label class="small muted" for="detail-account-select">Cuenta:</label>
+          <select id="detail-account-select" class="input-sm"></select>
+        </div>
+        <button type="button" class="btn-icon" data-close-modal="modal-char-detail" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="char-detail-body" class="char-detail-body"></div>
+    </div>
+  </dialog>
+
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=2"></script>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>

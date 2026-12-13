@@ -78,7 +78,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Falta el header Authorization.' }, 401);
     }
 
-    const { account_id, mode = 'roster' } = await req.json();
+    const { account_id, mode = 'roster', avatar_id } = await req.json();
     if (!account_id) {
       return jsonResponse({ error: 'Falta account_id en el cuerpo de la petición.' }, 400);
     }
@@ -133,6 +133,43 @@ Deno.serve(async (req: Request) => {
     }
     const cookieHeader = cookieParts.join('; ');
     const roleId = String(account.uid).trim();
+
+    // ------------------------------------------------------------------------
+    // MODO CHARACTER_DETAIL: character/detail (stats, arma, talentos, artefactos)
+    // ------------------------------------------------------------------------
+    if (mode === 'character_detail') {
+      const charId = Number(avatar_id);
+      if (!charId) {
+        return jsonResponse({ error: 'Falta avatar_id válido para consultar el detalle.' }, 400);
+      }
+
+      const detailRes = await fetch(`${BASE_URL}/character/detail`, {
+        method: 'POST',
+        headers: buildHoyoHeaders(cookieHeader),
+        body: JSON.stringify({
+          role_id: roleId,
+          server,
+          character_ids: [charId]
+        })
+      });
+
+      const detailJson = await detailRes.json();
+      if (detailJson.retcode !== 0 || !detailJson.data?.list?.length) {
+        return jsonResponse(
+          {
+            error: `HoYoLAB respondió retcode ${detailJson.retcode}: ${detailJson.message || 'Personaje no disponible'}`
+          },
+          502
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'character_detail',
+        detail: detailJson.data.list[0],
+        property_map: detailJson.data.property_map || {}
+      });
+    }
 
     // ------------------------------------------------------------------------
     // MODO DASHBOARD: dailyNote (Resina/Encargos/Tetera) + index (Estadísticas)
