@@ -20,12 +20,13 @@
   --cryo: #8ce0f5;
   --geo: #e6b85c;
 
-  --radius: 12px;
-  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-sm: 10px;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
@@ -33,9 +34,11 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.45;
   min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
 }
 
 .hidden {
@@ -52,27 +55,27 @@ html, body {
 
 /* AUTH / CENTER SCREENS */
 .center-screen {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
 }
 
 .auth-card {
   width: 100%;
-  max-width: 380px;
+  max-width: 390px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 28px;
+  padding: 28px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 .brand-mark {
-  font-size: 2rem;
+  font-size: 2.1rem;
   color: var(--gold);
   text-align: center;
 }
@@ -80,7 +83,7 @@ html, body {
 .auth-card h1 {
   margin: 0;
   text-align: center;
-  font-size: 1.5rem;
+  font-size: 1.55rem;
 }
 
 .auth-card p {
@@ -94,7 +97,7 @@ html, body {
   background: rgba(226, 100, 107, 0.12);
   border: 1px solid rgba(226, 100, 107, 0.35);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 10px 12px;
 }
 
 /* TOPBAR */
@@ -102,27 +105,26 @@ html, body {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(13, 16, 24, 0.92);
-  backdrop-filter: blur(10px);
+  background: rgba(13, 16, 24, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
-  padding: 12px 20px;
+  padding: calc(12px + env(safe-area-inset-top)) 20px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
 }
 
 .topbar-left, .topbar-right {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex-wrap: wrap;
 }
 
 .brand-inline {
   font-weight: 700;
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   color: var(--gold);
   letter-spacing: 0.02em;
 }
@@ -141,7 +143,7 @@ html, body {
   color: var(--muted);
   border: none;
   padding: 7px 14px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
@@ -162,25 +164,31 @@ html, body {
   color: var(--muted);
 }
 
+/* MOBILE BOTTOM NAV (OCULTA EN DESKTOP) */
+.mobile-bottom-nav {
+  display: none;
+}
+
 /* MAIN LAYOUT */
 .main-content {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 22px 20px 60px;
+  padding: 22px 20px 64px;
 }
 
 .section-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
   margin-bottom: 18px;
 }
 
 .section-header h2 {
   margin: 0 0 4px;
-  font-size: 1.35rem;
+  font-size: 1.4rem;
+  letter-spacing: -0.01em;
 }
 
 .section-header p {
@@ -199,11 +207,12 @@ html, body {
 .btn {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 8px 14px;
+  padding: 9px 14px;
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   transition: opacity 0.15s, background 0.15s, border-color 0.15s;
+  min-height: 38px;
 }
 
 .btn:disabled {
@@ -217,7 +226,7 @@ html, body {
 }
 
 .btn-primary:hover:not(:disabled) {
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .btn-secondary {
@@ -248,8 +257,9 @@ html, body {
 }
 
 .btn-sm {
-  padding: 5px 10px;
-  font-size: 0.8rem;
+  padding: 6px 11px;
+  font-size: 0.82rem;
+  min-height: 34px;
 }
 
 .btn-full {
@@ -260,9 +270,9 @@ html, body {
   background: transparent;
   border: none;
   color: var(--muted);
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 6px 10px;
 }
 
 .btn-icon:hover {
@@ -274,8 +284,8 @@ input, select {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  font-size: 0.9rem;
+  padding: 9px 12px;
+  font-size: 0.92rem;
   width: 100%;
 }
 
@@ -286,11 +296,11 @@ input:focus, select:focus {
 
 .input-sm {
   width: auto;
-  padding: 7px 10px;
-  font-size: 0.85rem;
+  padding: 8px 11px;
+  font-size: 0.86rem;
 }
 
-/* MODULE 1: SUMMARY & ACCOUNT CARDS */
+/* SUMMARY KPI CARDS */
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -306,19 +316,133 @@ input:focus, select:focus {
 }
 
 .summary-label {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .summary-value {
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   font-weight: 700;
   color: var(--gold);
   margin-top: 4px;
 }
 
+.summary-sub {
+  font-size: 0.95rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.summary-foot {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* DASHBOARD CARDS */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.dash-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dash-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.resin-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+}
+
+.resin-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.resin-label {
+  color: var(--hydro);
+  font-weight: 600;
+}
+
+.resin-value {
+  font-size: 1.05rem;
+}
+
+.resin-warn {
+  color: var(--warning);
+}
+
+.fill-hydro {
+  background: var(--hydro);
+}
+
+.fill-warn {
+  background: var(--warning);
+}
+
+.dash-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dash-mini-item {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.dash-empty-note {
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.dash-stats-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  padding: 4px 2px;
+}
+
+.dash-card-foot {
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* CUENTAS Y PITY CARDS */
 .accounts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
@@ -336,7 +460,9 @@ input:focus, select:focus {
 }
 
 .account-card.status-sold,
-.account-card.status-archived {
+.account-card.status-archived,
+.dash-card.status-sold,
+.dash-card.status-archived {
   opacity: 0.78;
 }
 
@@ -361,7 +487,7 @@ input:focus, select:focus {
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   font-size: 0.74rem;
   font-weight: 600;
@@ -437,7 +563,7 @@ input:focus, select:focus {
 .pity-row {
   background: var(--bg-elevated);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 9px 11px;
 }
 
 .pity-row-top {
@@ -445,11 +571,11 @@ input:focus, select:focus {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
 }
 
 .pity-bar {
-  height: 5px;
+  height: 6px;
   background: #252f47;
   border-radius: 999px;
   overflow: hidden;
@@ -463,9 +589,9 @@ input:focus, select:focus {
 }
 
 .pity-sub {
-  font-size: 0.76rem;
+  font-size: 0.77rem;
   color: var(--muted);
-  margin-top: 4px;
+  margin-top: 5px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -477,11 +603,11 @@ input:focus, select:focus {
   gap: 8px;
   flex-wrap: wrap;
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
 }
 
-/* MODULE 2: ROSTER MATRIX */
+/* ROSTER MATRIX */
 .roster-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -509,10 +635,11 @@ input:focus, select:focus {
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 0.8rem;
+  padding: 6px 12px;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .pill.active {
@@ -525,7 +652,7 @@ input:focus, select:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--muted);
   cursor: pointer;
 }
@@ -543,6 +670,7 @@ input:focus, select:focus {
 
 .matrix-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-card);
@@ -556,7 +684,7 @@ input:focus, select:focus {
 
 .matrix-table th,
 .matrix-table td {
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border);
   text-align: left;
   white-space: nowrap;
@@ -567,10 +695,23 @@ input:focus, select:focus {
   top: 0;
   background: var(--bg-elevated);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
   z-index: 2;
+}
+
+.matrix-table .sticky-col {
+  position: sticky;
+  left: 0;
+  background: var(--bg-card);
+  z-index: 1;
+  border-right: 1px solid var(--border);
+}
+
+.matrix-table thead .sticky-col {
+  background: var(--bg-elevated);
+  z-index: 3;
 }
 
 .matrix-table tbody tr:hover {
@@ -585,18 +726,19 @@ input:focus, select:focus {
 }
 
 .char-avatar {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 .el-tag {
   font-size: 0.76rem;
   font-weight: 700;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
 }
@@ -610,13 +752,14 @@ input:focus, select:focus {
 .el-Geo { color: var(--geo); }
 
 .const-btn {
-  min-width: 72px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  min-width: 78px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 7px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -639,13 +782,14 @@ input:focus, select:focus {
   padding: 0;
   background: transparent;
   max-width: 760px;
-  width: calc(100% - 24px);
+  width: calc(100% - 20px);
   color: var(--text);
 }
 
 .modal::backdrop {
-  background: rgba(5, 8, 14, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 8, 14, 0.75);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 .modal-card {
@@ -656,8 +800,9 @@ input:focus, select:focus {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: 90vh;
+  max-height: 88dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .modal-sm {
@@ -677,7 +822,7 @@ input:focus, select:focus {
 
 .form-section-title {
   margin: 6px 0 0;
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--gold);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -706,7 +851,7 @@ input:focus, select:focus {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  padding-top: 8px;
+  padding-top: 10px;
   border-top: 1px solid var(--border);
 }
 
@@ -733,22 +878,161 @@ input:focus, select:focus {
   background: var(--bg-card);
   border: 1px solid var(--gold);
   color: var(--text);
-  padding: 11px 16px;
+  padding: 12px 16px;
   border-radius: var(--radius-sm);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   font-size: 0.88rem;
   max-width: 360px;
 }
 
-@media (max-width: 720px) {
+/* ========================================================================== */
+/* OPTIMIZACIÓN MÓVIL — REFERENCIA iPhone 16 Pro Max (440x956 + Safe Areas)   */
+/* ========================================================================== */
+@media (max-width: 768px) {
+  .desktop-nav,
+  .user-badge {
+    display: none;
+  }
+
+  .topbar {
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  }
+
+  .main-content {
+    padding: 16px 14px calc(92px + env(safe-area-inset-bottom));
+  }
+
+  .section-header {
+    margin-bottom: 14px;
+  }
+
+  .section-header h2 {
+    font-size: 1.32rem;
+  }
+
+  .section-actions {
+    width: 100%;
+  }
+
+  .section-actions > * {
+    flex: 1 1 auto;
+  }
+
+  /* 2 columnas compactas para KPIs en pantalla de 440px */
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .summary-card {
+    padding: 12px 13px;
+  }
+
+  .summary-value {
+    font-size: 1.38rem;
+  }
+
+  .dashboard-grid,
+  .accounts-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  /* Evitar auto-zoom de Safari en iOS al enfocar inputs (<16px) */
+  input, select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .btn {
+    min-height: 42px;
+  }
+
+  .btn-sm {
+    min-height: 38px;
+  }
+
+  .roster-search-input {
+    width: 100%;
+  }
+
+  /* Pills de elementos desplazables horizontalmente con el pulgar */
+  .pill-group {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+
+  .pill-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .roster-toolbar-right {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .roster-toolbar-right .checkbox-inline {
+    grid-column: 1 / -1;
+    min-height: 36px;
+  }
+
   .form-grid,
   .form-grid-4 {
     grid-template-columns: 1fr;
   }
-  .accounts-grid {
-    grid-template-columns: 1fr;
+
+  /* Barra inferior estilo nativo iOS con safe-area */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    background: rgba(13, 16, 24, 0.94);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border);
+    padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
   }
-  .topbar {
-    padding: 10px 14px;
+
+  .mobile-nav-item {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 4px 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    border-radius: 10px;
+  }
+
+  .mobile-nav-icon {
+    font-size: 1.2rem;
+    line-height: 1;
+  }
+
+  .mobile-nav-item.active {
+    color: var(--gold);
+  }
+
+  .toast {
+    left: 14px;
+    right: 14px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+    max-width: none;
+    text-align: center;
   }
 }

@@ -2,8 +2,10 @@
 // SUPABASE EDGE FUNCTION: hoyolab-sync
 // ============================================================================
 // Conector minimalista desde cero (sin dependencias de terceros de HoYoLAB).
-// 100% SOLO LECTURA y BAJO DEMANDA MANUAL al pulsar "Sincronizar HoYoLAB".
-// Endpoint: https://bbs-api-os.hoyolab.com/game_record/genshin/api/character/list
+// 100% SOLO LECTURA y BAJO DEMANDA MANUAL.
+// Modos soportados:
+//   - "roster" (default): character/list (personajes y constelaciones)
+//   - "dashboard": dailyNote (resina, encargos, tetera) + index (estadísticas)
 // ============================================================================
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -16,8 +18,7 @@ const CORS_HEADERS = {
 };
 
 const HOYOLAB_OS_SALT = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
-const HOYOLAB_CHAR_LIST_URL =
-  'https://bbs-api-os.hoyolab.com/game_record/genshin/api/character/list';
+const BASE_URL = 'https://bbs-api-os.hoyolab.com/game_record/genshin/api';
 const TRAVELER_IDS = new Set([10000005, 10000007]);
 
 function jsonResponse(body: unknown, status = 200) {
@@ -55,6 +56,17 @@ function normalizeElement(el: string | undefined): string {
   return 'Adaptive';
 }
 
+function buildHoyoHeaders(cookieHeader: string): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    'Cookie': cookieHeader,
+    'DS': generateDS(),
+    'x-rpc-app_version': '1.5.0',
+    'x-rpc-client_type': '5',
+    'x-rpc-language': 'es-es'
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: CORS_HEADERS });
@@ -66,7 +78,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Falta el header Authorization.' }, 401);
     }
 
-    const { account_id } = await req.json();
+    const { account_id, mode = 'roster' } = await req.json();
     if (!account_id) {
       return jsonResponse({ error: 'Falta account_id en el cuerpo de la petición.' }, 400);
     }
@@ -74,7 +86,6 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
 
-    // Cliente autenticado con el JWT del usuario: respeta 100% las políticas RLS
     const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } }
     });
@@ -120,22 +131,96 @@ Deno.serve(async (req: Request) => {
     if (creds.cookie_token_v2) {
       cookieParts.push(`cookie_token_v2=${creds.cookie_token_v2}`);
     }
+    const cookieHeader = cookieParts.join('; ');
+    const roleId = String(account.uid).trim();
 
-    // Llamada única, de solo lectura, al Battle Chronicle oficial de HoYoLAB
-    const hoyoRes = await fetch(HOYOLAB_CHAR_LIST_URL, {
+    // ------------------------------------------------------------------------
+    // MODO DASHBOARD: dailyNote (Resina/Encargos/Tetera) + index (Estadísticas)
+    // ------------------------------------------------------------------------
+    if (mode === 'dashboard') {
+      const qs = `role_id=${encodeURIComponent(roleId)}&server=${encodeURIComponent(server)}`;
+
+      const [noteRes, indexRes] = await Promise.all([
+        fetch(`${BASE_URL}/dailyNote?${qs}`, {
+          method: 'GET',
+          headers: buildHoyoHeaders(cookieHeader)
+        }),
+        fetch(`${BASE_URL}/index?${qs}`, {
+          method: 'GET',
+          headers: buildHoyoHeaders(cookieHeader)
+        })
+      ]);
+
+      const [noteJson, indexJson] = await Promise.all([noteRes.json(), indexRes.json()]);
+
+      if (noteJson.retcode !== 0 && indexJson.retcode !== 0) {
+        return jsonResponse(
+          {
+            error: `HoYoLAB respondió retcode ${noteJson.retcode}: ${noteJson.message || indexJson.message || 'Error desconocido'}`
+          },
+          502
+        );
+      }
+
+      const note = noteJson.retcode === 0 ? noteJson.data : null;
+      const idx = indexJson.retcode === 0 ? indexJson.data : null;
+
+      const snapshot = {
+        synced_at: new Date().toISOString(),
+        daily_note: note
+          ? {
+              current_resin: note.current_resin,
+              max_resin: note.max_resin,
+              resin_recovery_time: Number(note.resin_recovery_time || 0),
+              finished_task_num: note.finished_task_num,
+              total_task_num: note.total_task_num,
+              is_extra_task_reward_received: note.is_extra_task_reward_received,
+              remain_resin_discount_num: note.remain_resin_discount_num,
+              resin_discount_num_limit: note.resin_discount_num_limit,
+              current_expedition_num: note.current_expedition_num,
+              max_expedition_num: note.max_expedition_num,
+              current_home_coin: note.current_home_coin,
+              max_home_coin: note.max_home_coin
+            }
+          : null,
+        daily_note_error: noteJson.retcode !== 0 ? `${noteJson.retcode}: ${noteJson.message}` : null,
+        stats: idx?.stats
+          ? {
+              active_day_number: idx.stats.active_day_number,
+              achievement_number: idx.stats.achievement_number,
+              avatar_number: idx.stats.avatar_number,
+              spiral_abyss: idx.stats.spiral_abyss,
+              luxurious_chest_number: idx.stats.luxurious_chest_number,
+              precious_chest_number: idx.stats.precious_chest_number,
+              role_level: idx.role?.level ?? null,
+              role_nickname: idx.role?.nickname ?? null
+            }
+          : null
+      };
+
+      const { error: saveErr } = await supabase
+        .from('accounts')
+        .update({
+          server,
+          dashboard_data: snapshot,
+          last_dashboard_sync_at: snapshot.synced_at
+        })
+        .eq('id', account.id);
+
+      if (saveErr) {
+        return jsonResponse({ error: `Error guardando snapshot: ${saveErr.message}` }, 500);
+      }
+
+      return jsonResponse({ ok: true, mode: 'dashboard', snapshot });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO ROSTER (default): character/list
+    // ------------------------------------------------------------------------
+    const hoyoRes = await fetch(`${BASE_URL}/character/list`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cookie': cookieParts.join('; '),
-        'DS': generateDS(),
-        'x-rpc-app_version': '1.5.0',
-        'x-rpc-client_type': '5',
-        'x-rpc-language': 'es-es'
-      },
-      body: JSON.stringify({
-        role_id: String(account.uid).trim(),
-        server
-      })
+      headers: buildHoyoHeaders(cookieHeader),
+      body: JSON.stringify({ role_id: roleId, server })
     });
 
     const hoyoJson = await hoyoRes.json();
@@ -160,7 +245,6 @@ Deno.serve(async (req: Request) => {
       actived_constellation_num: number;
     }>;
 
-    // 1. Upsert del catálogo de personajes
     const characterRows = list.map((ch) => ({
       hoyolab_avatar_id: ch.id,
       name: ch.name,
@@ -183,7 +267,6 @@ Deno.serve(async (req: Request) => {
       (upsertedChars || []).map((c) => [c.hoyolab_avatar_id, c.id])
     );
 
-    // 2. Upsert de constelaciones y niveles en account_characters
     const rosterRows = list
       .map((ch) => {
         const character_id = charIdByAvatar.get(ch.id);
@@ -209,7 +292,6 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: `Error actualizando roster: ${rosterErr.message}` }, 500);
     }
 
-    // 3. Registrar fecha de última sincronización manual
     await supabase
       .from('accounts')
       .update({
@@ -220,6 +302,7 @@ Deno.serve(async (req: Request) => {
 
     return jsonResponse({
       ok: true,
+      mode: 'roster',
       synced_count: rosterRows.length,
       server
     });

@@ -2,11 +2,15 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0d1018" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Denshin" />
   <title>Denshin · Genshin Impact Companion</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -52,13 +56,10 @@
     <header class="topbar">
       <div class="topbar-left">
         <span class="brand-inline">✦ Denshin</span>
-        <nav class="module-nav" aria-label="Módulos principales">
-          <button class="nav-tab active" data-module="accounts">
-            Módulo 1 · Cuentas y Pity
-          </button>
-          <button class="nav-tab" data-module="roster">
-            Módulo 2 · Roster y Constelaciones
-          </button>
+        <nav class="module-nav desktop-nav" aria-label="Navegación principal">
+          <button class="nav-tab active" data-module="dashboard">Dashboard</button>
+          <button class="nav-tab" data-module="accounts">Cuentas y Pity</button>
+          <button class="nav-tab" data-module="roster">Roster</button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -69,14 +70,31 @@
 
     <main class="main-content">
       <!-- ================================================================ -->
-      <!-- MÓDULO 1: GESTIÓN MULTI-CUENTA, RECURSOS EN MANO Y PITY          -->
+      <!-- DASHBOARD: ESTADÍSTICAS GENERALES, RESINA Y ESTADO POR CUENTA    -->
       <!-- ================================================================ -->
-      <section id="module-accounts" class="module-view">
+      <section id="module-dashboard" class="module-view">
         <div class="section-header">
           <div>
-            <h2>Cuentas, Recursos en Mano y Pity</h2>
+            <h2>Dashboard</h2>
             <p class="muted">
-              Registro manual rápido de deseos/pity y sincronización manual bajo demanda con HoYoLAB.
+              Resumen general de tus cuentas, resina en tiempo real, encargos y estadísticas de HoYoLAB.
+            </p>
+          </div>
+        </div>
+
+        <div id="dashboard-kpis" class="summary-grid"></div>
+        <div id="dashboard-cards" class="dashboard-grid"></div>
+      </section>
+
+      <!-- ================================================================ -->
+      <!-- CUENTAS Y PITY: RECURSOS EN MANO Y BANNERS                       -->
+      <!-- ================================================================ -->
+      <section id="module-accounts" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Cuentas y Pity</h2>
+            <p class="muted">
+              Registro manual rápido de deseos/pity y vinculación bajo demanda con HoYoLAB.
             </p>
           </div>
           <div class="section-actions">
@@ -97,14 +115,14 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- MÓDULO 2: ROSTER DE PERSONAJES Y CONSTELACIONES MULTI-CUENTA     -->
+      <!-- ROSTER: PERSONAJES Y CONSTELACIONES MULTI-CUENTA                 -->
       <!-- ================================================================ -->
       <section id="module-roster" class="module-view hidden">
         <div class="section-header">
           <div>
-            <h2>Roster de Personajes y Constelaciones</h2>
+            <h2>Roster</h2>
             <p class="muted">
-              Matriz comparativa multi-cuenta. Tocá cualquier celda para editar manualmente o sincronizá desde HoYoLAB.
+              Matriz comparativa multi-cuenta. Tocá cualquier celda para editar o sincronizá desde HoYoLAB.
             </p>
           </div>
           <div class="section-actions">
@@ -116,7 +134,7 @@
           <input
             id="roster-search"
             type="search"
-            class="input-sm"
+            class="input-sm roster-search-input"
             placeholder="Buscar personaje..."
           />
 
@@ -152,6 +170,22 @@
         <div id="roster-matrix-wrap" class="matrix-wrap"></div>
       </section>
     </main>
+
+    <!-- BARRA DE NAVEGACIÓN INFERIOR PARA MÓVILES (iPhone 16 Pro Max / iOS / Android) -->
+    <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
+      <button class="mobile-nav-item active" data-module="dashboard">
+        <span class="mobile-nav-icon">◈</span>
+        <span>Dashboard</span>
+      </button>
+      <button class="mobile-nav-item" data-module="accounts">
+        <span class="mobile-nav-icon">✦</span>
+        <span>Cuentas y Pity</span>
+      </button>
+      <button class="mobile-nav-item" data-module="roster">
+        <span class="mobile-nav-icon">❖</span>
+        <span>Roster</span>
+      </button>
+    </nav>
   </div>
 
   <!-- MODAL: CREAR / EDITAR CUENTA -->
@@ -323,8 +357,8 @@
         <button type="button" class="btn-icon" data-close-modal="modal-hoyolab">✕</button>
       </div>
       <p class="muted small">
-        Solo lectura bajo demanda (<code>character/list</code>). Las cookies se guardan en una tabla
-        aislada con RLS y nunca se muestran de vuelta en el navegador.
+        Solo lectura bajo demanda (<code>character/list</code>, <code>dailyNote</code>, <code>index</code>).
+        Las cookies se guardan en una tabla aislada con RLS y nunca se muestran de vuelta en el navegador.
       </p>
 
       <input type="hidden" id="hoyo-account-id" />

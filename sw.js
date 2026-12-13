@@ -1,4 +1,4 @@
-const CACHE_NAME = 'denshin-shell-v1';
+const CACHE_NAME = 'denshin-shell-v2';
 const SHELL_ASSETS = [
   './',
   './index.html',

@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 // ============================================================================
 const state = {
   user: null,
-  activeModule: 'accounts',
+  activeModule: 'dashboard',
   accounts: [],
   syncStatusMap: new Map(), // account_id -> { has_hoyolab_credentials, credentials_updated_at }
   characters: [],
@@ -73,6 +73,32 @@ function parseOptionalBool(val) {
   if (val === 'true') return true;
   if (val === 'false') return false;
   return null;
+}
+
+function formatDuration(seconds) {
+  if (!seconds || seconds <= 0) return 'Llena';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (h === 0) return `${m}m`;
+  return `${h}h ${m}m`;
+}
+
+function estimateLiveResin(note, syncedAtIso) {
+  if (!note) return null;
+  const maxResin = note.max_resin || 200;
+  const baseResin = note.current_resin ?? 0;
+  const baseRecoverySec = Number(note.resin_recovery_time || 0);
+  const syncedMs = syncedAtIso ? Date.parse(syncedAtIso) : NaN;
+
+  if (Number.isNaN(syncedMs)) {
+    return { current: baseResin, max: maxResin, remainingSec: baseRecoverySec };
+  }
+
+  const elapsedSec = Math.max(0, Math.floor((Date.now() - syncedMs) / 1000));
+  const gained = Math.floor(elapsedSec / 480); // 1 resina cada 8 minutos (480s)
+  const current = Math.min(maxResin, baseResin + gained);
+  const remainingSec = Math.max(0, baseRecoverySec - elapsedSec);
+  return { current, max: maxResin, remainingSec };
 }
 
 let toastTimer = null;
@@ -176,25 +202,193 @@ async function loadAllData() {
     (acRes.data || []).map((r) => [`${r.account_id}:${r.character_id}`, r])
   );
 
+  renderDashboardModule();
   renderAccountsModule();
   renderRosterModule();
 }
 
 // ============================================================================
-// NAVEGACIÓN ENTRE LOS 2 MÓDULOS
+// NAVEGACIÓN ENTRE MÓDULOS (DESKTOP + MOBILE BOTTOM BAR)
 // ============================================================================
-document.querySelectorAll('.nav-tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const mod = btn.dataset.module;
-    state.activeModule = mod;
-    document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b === btn));
-    $('module-accounts').classList.toggle('hidden', mod !== 'accounts');
-    $('module-roster').classList.toggle('hidden', mod !== 'roster');
+function switchModule(mod) {
+  state.activeModule = mod;
+  document.querySelectorAll('[data-module]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.module === mod);
   });
+  $('module-dashboard').classList.toggle('hidden', mod !== 'dashboard');
+  $('module-accounts').classList.toggle('hidden', mod !== 'accounts');
+  $('module-roster').classList.toggle('hidden', mod !== 'roster');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+document.querySelectorAll('[data-module]').forEach((btn) => {
+  btn.addEventListener('click', () => switchModule(btn.dataset.module));
 });
 
 // ============================================================================
-// MÓDULO 1: CUENTAS, RECURSOS EN MANO Y PITY
+// DASHBOARD: ESTADÍSTICAS GENERALES, RESINA Y ESTADO POR CUENTA
+// ============================================================================
+function renderDashboardModule() {
+  const activeAccounts = state.accounts.filter((a) => a.status === 'active');
+  const totalWishesActive = activeAccounts.reduce((sum, a) => sum + (a.wishes_available || 0), 0);
+
+  const uniqueOwnedCharIds = new Set();
+  for (const row of state.accountCharacters.values()) {
+    if (row.owned) uniqueOwnedCharIds.add(row.character_id);
+  }
+
+  const highestPityAcc = activeAccounts
+    .filter((a) => a.char_pity !== null && a.char_pity !== undefined)
+    .sort((a, b) => (b.char_pity ?? 0) - (a.char_pity ?? 0))[0];
+
+  $('dashboard-kpis').innerHTML = `
+    <div class="summary-card">
+      <div class="summary-label">Cuentas activas</div>
+      <div class="summary-value">${activeAccounts.length} <span class="summary-sub">/ ${state.accounts.length}</span></div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Deseos (activas)</div>
+      <div class="summary-value">${totalWishesActive}</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Personajes únicos</div>
+      <div class="summary-value">${uniqueOwnedCharIds.size}</div>
+    </div>
+    <div class="summary-card">
+      <div class="summary-label">Mayor pity activo</div>
+      <div class="summary-value">${highestPityAcc ? highestPityAcc.char_pity : '—'}</div>
+      ${highestPityAcc ? `<div class="summary-foot">${escapeHtml(highestPityAcc.name)}</div>` : ''}
+    </div>
+  `;
+
+  if (state.accounts.length === 0) {
+    $('dashboard-cards').innerHTML = `
+      <div class="empty-state">
+        Todavía no cargaste cuentas. Andá a <strong>Cuentas y Pity</strong> para crear tu primera cuenta y vincular HoYoLAB.
+      </div>
+    `;
+    return;
+  }
+
+  $('dashboard-cards').innerHTML = state.accounts.map((acc) => renderDashboardCard(acc)).join('');
+}
+
+function renderDashboardCard(acc) {
+  const hasCreds = Boolean(state.syncStatusMap.get(acc.id)?.has_hoyolab_credentials);
+  const snap = acc.dashboard_data || null;
+  const syncedAt = acc.last_dashboard_sync_at || snap?.synced_at || null;
+  const liveResin = estimateLiveResin(snap?.daily_note, syncedAt);
+  const note = snap?.daily_note || null;
+  const stats = snap?.stats || null;
+
+  const resinPct = liveResin ? Math.min(100, Math.round((liveResin.current / liveResin.max) * 100)) : 0;
+  const resinHigh = liveResin && liveResin.current >= liveResin.max - 20;
+
+  const lastSyncLabel = syncedAt
+    ? `Actualizado: ${new Date(syncedAt).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+    : 'Sin datos de HoYoLAB aún';
+
+  return `
+    <article class="dash-card status-${escapeHtml(acc.status)}">
+      <div class="dash-card-head">
+        <div>
+          <h3 class="account-title">${escapeHtml(acc.name)}</h3>
+          <div class="account-meta">
+            ${stats?.role_level ? `AR ${stats.role_level} · ` : ''}${acc.uid ? `UID ${escapeHtml(acc.uid)}` : 'Sin UID'}
+          </div>
+        </div>
+        <span class="badge badge-${escapeHtml(acc.status)}">
+          ${escapeHtml(STATUS_LABELS[acc.status] || acc.status)}
+        </span>
+      </div>
+
+      ${
+        liveResin
+          ? `
+        <div class="resin-box">
+          <div class="resin-top">
+            <span class="resin-label">☽ Resina original</span>
+            <strong class="resin-value ${resinHigh ? 'resin-warn' : ''}">${liveResin.current} / ${liveResin.max}</strong>
+          </div>
+          <div class="pity-bar">
+            <div class="pity-fill ${resinHigh ? 'fill-warn' : 'fill-hydro'}" style="width:${resinPct}%"></div>
+          </div>
+          <div class="pity-sub">
+            <span>Llena en: <strong>${formatDuration(liveResin.remainingSec)}</strong></span>
+            <span>Encargos: <strong>${note.finished_task_num ?? 0}/${note.total_task_num ?? 4}</strong></span>
+          </div>
+        </div>
+
+        <div class="dash-mini-grid">
+          <div class="dash-mini-item">
+            <span class="muted">Jefes sem.</span>
+            <strong>${note.remain_resin_discount_num ?? 0}/${note.resin_discount_num_limit ?? 3}</strong>
+          </div>
+          <div class="dash-mini-item">
+            <span class="muted">Tetera</span>
+            <strong>${note.current_home_coin ?? 0}/${note.max_home_coin ?? 2400}</strong>
+          </div>
+          <div class="dash-mini-item">
+            <span class="muted">Expediciones</span>
+            <strong>${note.current_expedition_num ?? 0}/${note.max_expedition_num ?? 5}</strong>
+          </div>
+          <div class="dash-mini-item">
+            <span class="muted">Abismo</span>
+            <strong>${escapeHtml(stats?.spiral_abyss || '—')}</strong>
+          </div>
+        </div>
+      `
+          : `
+        <div class="dash-empty-note">
+          ${
+            snap?.daily_note_error
+              ? `No se pudo leer dailyNote (${escapeHtml(snap.daily_note_error)}). Activá "Notas en tiempo real" en HoYoLAB.`
+              : hasCreds && acc.uid
+                ? 'Tocá <strong>↻ Actualizar estado</strong> para traer tu resina, encargos y estadísticas.'
+                : 'Configurá UID y cookies de HoYoLAB en <strong>Cuentas y Pity</strong> para ver resina y estadísticas.'
+          }
+        </div>
+      `
+      }
+
+      ${
+        stats
+          ? `
+        <div class="dash-stats-strip">
+          <span>📅 ${stats.active_day_number ?? '—'} días</span>
+          <span>🏆 ${stats.achievement_number ?? '—'} logros</span>
+          <span>✦ ${acc.wishes_available ?? 0} deseos</span>
+          <span>🎯 Pity ${acc.char_pity ?? '—'}</span>
+        </div>
+      `
+          : `
+        <div class="dash-stats-strip">
+          <span>✦ ${acc.wishes_available ?? 0} deseos</span>
+          <span>🎯 Pity ${acc.char_pity ?? '—'}</span>
+          <span>${escapeHtml(acc.next_target || acc.status_note || '')}</span>
+        </div>
+      `
+      }
+
+      <div class="card-actions dash-card-foot">
+        <span class="small muted">${escapeHtml(lastSyncLabel)}</span>
+        ${
+          hasCreds && acc.uid
+            ? `<button class="btn btn-primary btn-sm" data-sync-dashboard="${acc.id}">↻ Actualizar estado</button>`
+            : ''
+        }
+      </div>
+    </article>
+  `;
+}
+
+$('dashboard-cards').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sync-dashboard]');
+  if (btn) syncAccountWithHoyolab(btn.dataset.syncDashboard, btn, 'dashboard');
+});
+
+// ============================================================================
+// CUENTAS Y PITY
 // ============================================================================
 function renderAccountsModule() {
   const activeAccounts = state.accounts.filter((a) => a.status === 'active');
@@ -207,7 +401,7 @@ function renderAccountsModule() {
   $('accounts-summary').innerHTML = `
     <div class="summary-card">
       <div class="summary-label">Cuentas activas</div>
-      <div class="summary-value">${activeAccounts.length} / ${state.accounts.length}</div>
+      <div class="summary-value">${activeAccounts.length} <span class="summary-sub">/ ${state.accounts.length}</span></div>
     </div>
     <div class="summary-card">
       <div class="summary-label">Deseos (activas)</div>
@@ -287,7 +481,7 @@ function renderAccountCard(acc) {
   }
 
   const lastSync = acc.last_hoyolab_sync_at
-    ? `Sync HoYoLAB: ${new Date(acc.last_hoyolab_sync_at).toLocaleDateString('es-AR')}`
+    ? `Sync Roster: ${new Date(acc.last_hoyolab_sync_at).toLocaleDateString('es-AR')}`
     : 'Sin sync HoYoLAB';
 
   return `
@@ -333,7 +527,7 @@ function renderAccountCard(acc) {
         </button>
         ${
           hasCreds && acc.uid
-            ? `<button class="btn btn-primary btn-sm" data-sync-hoyolab="${acc.id}">Sincronizar HoYoLAB</button>`
+            ? `<button class="btn btn-primary btn-sm" data-sync-hoyolab="${acc.id}">Sincronizar Roster</button>`
             : ''
         }
       </div>
@@ -354,7 +548,7 @@ $('accounts-grid').addEventListener('click', (e) => {
   if (credsBtn) return openHoyolabModal(credsBtn.dataset.hoyolabCreds);
 
   const syncBtn = e.target.closest('[data-sync-hoyolab]');
-  if (syncBtn) return syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn);
+  if (syncBtn) return syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn, 'roster');
 });
 
 // ============================================================================
@@ -512,13 +706,13 @@ $('btn-delete-hoyolab').addEventListener('click', async () => {
   await loadAllData();
 });
 
-async function syncAccountWithHoyolab(accountId, btnEl) {
+async function syncAccountWithHoyolab(accountId, btnEl, mode = 'roster') {
   const originalText = btnEl.textContent;
   btnEl.disabled = true;
   btnEl.textContent = 'Sincronizando...';
 
   const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
-    body: { account_id: accountId }
+    body: { account_id: accountId, mode }
   });
 
   btnEl.disabled = false;
@@ -534,15 +728,18 @@ async function syncAccountWithHoyolab(accountId, btnEl) {
     return;
   }
 
-  showToast(`Sincronizado: ${data.synced_count} personajes actualizados`);
+  if (mode === 'dashboard') {
+    showToast('Dashboard actualizado desde HoYoLAB');
+  } else {
+    showToast(`Sincronizado: ${data.synced_count} personajes actualizados`);
+  }
   await loadAllData();
 }
 
 // ============================================================================
-// MÓDULO 2: ROSTER DE PERSONAJES Y CONSTELACIONES MULTI-CUENTA
+// ROSTER DE PERSONAJES Y CONSTELACIONES MULTI-CUENTA
 // ============================================================================
 function renderRosterModule() {
-  // Actualizar selector de cuentas
   const selectEl = $('roster-account-filter');
   const prevVal = state.filters.rosterAccount;
   selectEl.innerHTML =
@@ -550,7 +747,6 @@ function renderRosterModule() {
     state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
   selectEl.value = state.accounts.some((a) => a.id === prevVal) ? prevVal : 'all';
 
-  // Barra de botones de sincronización manual por cuenta
   const syncableAccounts = state.accounts.filter(
     (a) => a.uid && state.syncStatusMap.get(a.id)?.has_hoyolab_credentials
   );
@@ -561,7 +757,7 @@ function renderRosterModule() {
             `<button class="btn btn-secondary btn-sm" data-sync-hoyolab="${a.id}">↻ Sincronizar ${escapeHtml(a.name)}</button>`
         )
         .join('')
-    : `<span class="small muted">Para sincronizar automáticamente desde HoYoLAB, configurá UID y cookies en una cuenta desde el Módulo 1.</span>`;
+    : `<span class="small muted">Para sincronizar desde HoYoLAB, configurá UID y cookies en una cuenta desde Cuentas y Pity.</span>`;
 
   const visibleAccounts =
     state.filters.rosterAccount === 'all'
@@ -584,7 +780,7 @@ function renderRosterModule() {
   });
 
   if (state.accounts.length === 0) {
-    $('roster-matrix-wrap').innerHTML = `<div class="empty-state">Creá al menos una cuenta en el Módulo 1 para ver la matriz.</div>`;
+    $('roster-matrix-wrap').innerHTML = `<div class="empty-state">Creá al menos una cuenta en Cuentas y Pity para ver la matriz.</div>`;
     return;
   }
 
@@ -621,7 +817,7 @@ function renderRosterModule() {
 
       return `
         <tr>
-          <td>
+          <td class="sticky-col">
             <div class="char-cell">
               ${ch.icon_url ? `<img class="char-avatar" src="${escapeHtml(ch.icon_url)}" alt="" loading="lazy" />` : ''}
               <span>${escapeHtml(ch.name)}</span>
@@ -638,7 +834,7 @@ function renderRosterModule() {
     <table class="matrix-table">
       <thead>
         <tr>
-          <th>Personaje (${filteredChars.length})</th>
+          <th class="sticky-col">Personaje (${filteredChars.length})</th>
           <th>Elemento</th>
           ${headerCols}
         </tr>
@@ -648,7 +844,6 @@ function renderRosterModule() {
   `;
 }
 
-// Ciclar constelación manualmente: Sin obtener -> C0 -> C1 -> ... -> C6 -> Sin obtener
 $('roster-matrix-wrap').addEventListener('click', async (e) => {
   const btn = e.target.closest('[data-toggle-cell]');
   if (!btn) return;
@@ -690,12 +885,13 @@ $('roster-matrix-wrap').addEventListener('click', async (e) => {
   if (error) return showToast(`Error actualizando: ${error.message}`);
 
   state.accountCharacters.set(`${account_id}:${character_id}`, data);
+  renderDashboardModule();
   renderRosterModule();
 });
 
 $('roster-sync-bar').addEventListener('click', (e) => {
   const syncBtn = e.target.closest('[data-sync-hoyolab]');
-  if (syncBtn) syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn);
+  if (syncBtn) syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn, 'roster');
 });
 
 $('roster-search').addEventListener('input', (e) => {
@@ -726,7 +922,6 @@ $('roster-show-traveler').addEventListener('change', (e) => {
   renderRosterModule();
 });
 
-// Agregar personaje manual
 $('btn-new-character').addEventListener('click', () => {
   $('char-name').value = '';
   $('modal-character').showModal();
@@ -746,10 +941,8 @@ $('form-character').addEventListener('submit', async (e) => {
   await loadAllData();
 });
 
-// Cierre genérico de modales
 document.querySelectorAll('[data-close-modal]').forEach((btn) => {
   btn.addEventListener('click', () => $(btn.dataset.closeModal).close());
 });
 
-// Arrancar
 initAuth();
