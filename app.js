@@ -14,6 +14,9 @@ const state = {
   wishHistoryCache: new Map(), // account_id -> enriched wish rows[]
   historyAccountId: '',
   historyVisibleLimit: 100,
+  diaryCache: new Map(), // `${account_id}:${month}` -> diary data
+  diaryAccountId: '',
+  diaryMonth: 0,
   filters: {
     accountStatus: 'all',
     rosterSearch: '',
@@ -215,8 +218,12 @@ async function loadAllData() {
   renderAccountsModule();
   renderRosterModule();
   syncHistoryAccountSelector();
+  syncDiaryAccountSelector();
   if (state.activeModule === 'history') {
     await renderHistoryModule();
+  }
+  if (state.activeModule === 'diary') {
+    renderDiaryModule();
   }
   maybeAutoSyncCatalog();
 }
@@ -264,9 +271,12 @@ function switchModule(mod) {
   $('module-dashboard').classList.toggle('hidden', mod !== 'dashboard');
   $('module-accounts').classList.toggle('hidden', mod !== 'accounts');
   $('module-history').classList.toggle('hidden', mod !== 'history');
+  $('module-diary').classList.toggle('hidden', mod !== 'diary');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
   if (mod === 'history') {
     renderHistoryModule();
+  } else if (mod === 'diary') {
+    renderDiaryModule();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -1756,4 +1766,221 @@ $('history-sort-filter').addEventListener('change', (e) => {
 $('btn-history-load-more').addEventListener('click', () => {
   state.historyVisibleLimit += 100;
   renderHistoryModule();
+});
+
+// ============================================================================
+// MÓDULO DIARIO DEL VIAJERO (HoYoLAB ysledgeros/month_info)
+// ============================================================================
+const MONTH_NAMES_ES = [
+  '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+
+const DIARY_BAR_COLORS = [
+  '#e6c278', '#4ea8f5', '#5fd6b5', '#b884f5', '#f27457', '#8bd450', '#8ce0f5'
+];
+
+function formatNumberEs(n) {
+  return Number(n || 0).toLocaleString('es-AR');
+}
+
+function syncDiaryAccountSelector() {
+  const sel = $('diary-account-select');
+  if (!sel) return;
+
+  const eligible = state.accounts.filter(
+    (a) => a.uid && state.syncStatusMap.get(a.id)?.has_hoyolab_credentials
+  );
+
+  if (eligible.length === 0) {
+    sel.innerHTML = `<option value="">Sin cuentas con HoYoLAB</option>`;
+    state.diaryAccountId = '';
+    return;
+  }
+
+  sel.innerHTML = eligible
+    .map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`)
+    .join('');
+
+  if (!state.diaryAccountId || !eligible.some((a) => a.id === state.diaryAccountId)) {
+    state.diaryAccountId = eligible[0].id;
+  }
+  sel.value = state.diaryAccountId;
+}
+
+function renderDiaryModule() {
+  syncDiaryAccountSelector();
+  const container = $('diary-content');
+
+  if (!state.diaryAccountId) {
+    container.innerHTML = `
+      <div class="empty-state">
+        Configurá UID y cookies de HoYoLAB en alguna cuenta desde <strong>Cuentas</strong> para consultar tu Diario del Viajero.
+      </div>
+    `;
+    return;
+  }
+
+  const cacheKey = `${state.diaryAccountId}:${state.diaryMonth}`;
+  const data = state.diaryCache.get(cacheKey);
+
+  if (!data) {
+    container.innerHTML = `
+      <div class="empty-state">
+        Tocá <strong>↻ Consultar Diario</strong> para traer tus ingresos de protogemas y mora desde HoYoLAB (solo lectura).
+      </div>
+    `;
+    return;
+  }
+
+  // Poblar selector de meses disponibles
+  const monthSel = $('diary-month-select');
+  const months = Array.isArray(data.optional_month) && data.optional_month.length
+    ? data.optional_month
+    : [data.data_month || data.month].filter(Boolean);
+
+  monthSel.innerHTML = months
+    .slice()
+    .reverse()
+    .map((m) => `<option value="${m}">${MONTH_NAMES_ES[m] || `Mes ${m}`}</option>`)
+    .join('');
+  const activeMonth = data.data_month || data.month || months[months.length - 1] || 0;
+  monthSel.value = String(activeMonth);
+
+  const day = data.day_data || {};
+  const month = data.month_data || {};
+  const groups = Array.isArray(month.group_by)
+    ? month.group_by.slice().sort((a, b) => (b.num || 0) - (a.num || 0))
+    : [];
+
+  const monthPrimos = Number(month.current_primogems || 0);
+  const monthWishes = (monthPrimos / 160).toFixed(1);
+  const dayPrimos = Number(day.current_primogems || 0);
+
+  const primoRate = Number(month.primogems_rate ?? 0);
+  const moraRate = Number(month.mora_rate ?? 0);
+
+  const formatRate = (rate) => {
+    if (!rate) return '<span class="muted">Sin cambio vs. mes anterior</span>';
+    const cls = rate > 0 ? 'diary-rate-up' : 'diary-rate-down';
+    const sign = rate > 0 ? '+' : '';
+    return `<span class="${cls}">${sign}${rate}%</span> <span class="muted">vs. mes anterior</span>`;
+  };
+
+  const sourcesHtml = groups.length
+    ? groups
+        .map((g, idx) => {
+          const color = DIARY_BAR_COLORS[idx % DIARY_BAR_COLORS.length];
+          const pct = Math.max(0, Math.min(100, Number(g.percent || 0)));
+          return `
+            <div class="diary-source-row">
+              <div class="diary-source-top">
+                <span>${escapeHtml(g.action || 'Otros')}</span>
+                <span><strong>${formatNumberEs(g.num)}</strong> <span class="muted">(${pct}%)</span></span>
+              </div>
+              <div class="diary-source-bar">
+                <div class="diary-source-fill" style="width:${pct}%; background:${color};"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : `<div class="small muted">Sin ingresos de protogemas registrados en este mes.</div>`;
+
+  container.innerHTML = `
+    <div class="diary-grid">
+      <article class="diary-card">
+        <h3>Resumen de hoy</h3>
+        <div class="diary-kpi-row">
+          <div class="diary-kpi-box">
+            <div class="summary-label">Protogemas hoy</div>
+            <div class="diary-kpi-num">${formatNumberEs(dayPrimos)}</div>
+            <div class="small muted">≈ ${(dayPrimos / 160).toFixed(2)} deseos</div>
+          </div>
+          <div class="diary-kpi-box">
+            <div class="summary-label">Mora hoy</div>
+            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(day.current_mora)}</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="diary-card">
+        <h3>Total de ${escapeHtml(MONTH_NAMES_ES[activeMonth] || 'este mes')}</h3>
+        <div class="diary-kpi-row">
+          <div class="diary-kpi-box">
+            <div class="summary-label">Protogemas del mes</div>
+            <div class="diary-kpi-num">${formatNumberEs(monthPrimos)}</div>
+            <div class="small muted">≈ ${monthWishes} deseos · ${formatRate(primoRate)}</div>
+          </div>
+          <div class="diary-kpi-box">
+            <div class="summary-label">Mora del mes</div>
+            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(month.current_mora)}</div>
+            <div class="small muted">${formatRate(moraRate)}</div>
+          </div>
+        </div>
+      </article>
+
+      <article class="diary-card diary-card-full">
+        <h3>Desglose de ingresos de protogemas (${escapeHtml(MONTH_NAMES_ES[activeMonth] || 'Mes')})</h3>
+        <div class="diary-sources-list">${sourcesHtml}</div>
+      </article>
+    </div>
+  `;
+}
+
+async function fetchDiaryFromHoyolab(forceRefresh = false) {
+  if (!state.diaryAccountId) {
+    return showToast('Configurá UID y cookies de HoYoLAB en una cuenta primero.');
+  }
+
+  const cacheKey = `${state.diaryAccountId}:${state.diaryMonth}`;
+  if (!forceRefresh && state.diaryCache.has(cacheKey)) {
+    renderDiaryModule();
+    return;
+  }
+
+  const btn = $('btn-diary-sync');
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Consultando...';
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      account_id: state.diaryAccountId,
+      mode: 'diary',
+      month: state.diaryMonth
+    }
+  });
+
+  btn.disabled = false;
+  btn.textContent = orig;
+
+  if (error || data?.error || !data?.diary) {
+    showToast(error?.message || data?.error || 'No se pudo consultar el Diario del Viajero');
+    return;
+  }
+
+  const d = data.diary;
+  state.diaryCache.set(cacheKey, d);
+  if (d.data_month) {
+    state.diaryCache.set(`${state.diaryAccountId}:${d.data_month}`, d);
+    state.diaryMonth = d.data_month;
+  }
+  renderDiaryModule();
+  showToast('Diario del Viajero actualizado');
+}
+
+$('diary-account-select').addEventListener('change', (e) => {
+  state.diaryAccountId = e.target.value;
+  state.diaryMonth = 0;
+  renderDiaryModule();
+});
+
+$('diary-month-select').addEventListener('change', (e) => {
+  state.diaryMonth = Number(e.target.value) || 0;
+  fetchDiaryFromHoyolab(false);
+});
+
+$('btn-diary-sync').addEventListener('click', () => {
+  fetchDiaryFromHoyolab(true);
 });

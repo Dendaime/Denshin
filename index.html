@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -60,6 +60,7 @@
           <button class="nav-tab active" data-module="dashboard">Dashboard</button>
           <button class="nav-tab" data-module="accounts">Cuentas</button>
           <button class="nav-tab" data-module="history">Historial</button>
+          <button class="nav-tab" data-module="diary">Diario</button>
           <button class="nav-tab" data-module="roster">Roster</button>
         </nav>
       </div>
@@ -176,6 +177,29 @@
       </section>
 
       <!-- ================================================================ -->
+      <!-- DIARIO: DIARIO DEL VIAJERO (INGRESOS DE PROTOGEMAS Y MORA)       -->
+      <!-- ================================================================ -->
+      <section id="module-diary" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Diario del Viajero</h2>
+            <p class="muted">
+              Ingresos diarios y mensuales de protogemas y mora consultados en modo solo lectura desde HoYoLAB.
+            </p>
+          </div>
+          <div class="section-actions">
+            <select id="diary-account-select" class="input-sm" aria-label="Seleccionar cuenta"></select>
+            <select id="diary-month-select" class="input-sm" aria-label="Seleccionar mes">
+              <option value="0">Mes actual</option>
+            </select>
+            <button id="btn-diary-sync" class="btn btn-primary">↻ Consultar Diario</button>
+          </div>
+        </div>
+
+        <div id="diary-content"></div>
+      </section>
+
+      <!-- ================================================================ -->
       <!-- ROSTER: PERSONAJES Y CONSTELACIONES MULTI-CUENTA                 -->
       <!-- ================================================================ -->
       <section id="module-roster" class="module-view hidden">
@@ -249,6 +273,10 @@
       <button class="mobile-nav-item" data-module="history">
         <span class="mobile-nav-icon">◷</span>
         <span>Historial</span>
+      </button>
+      <button class="mobile-nav-item" data-module="diary">
+        <span class="mobile-nav-icon">✧</span>
+        <span>Diario</span>
       </button>
       <button class="mobile-nav-item" data-module="roster">
         <span class="mobile-nav-icon">❖</span>
@@ -566,6 +594,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </body>
 </html>

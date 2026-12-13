@@ -990,7 +990,7 @@ input:focus, select:focus {
   /* Barra inferior estilo nativo iOS con safe-area */
   .mobile-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     position: fixed;
     left: 0;
     right: 0;
@@ -1718,5 +1718,104 @@ textarea:focus {
 
   .history-filters select {
     width: 100%;
+  }
+}
+
+/* ========================================================================== */
+/* MÓDULO DIARIO DEL VIAJERO (ysledger)                                       */
+/* ========================================================================== */
+.diary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.diary-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.diary-card-full {
+  grid-column: 1 / -1;
+}
+
+.diary-card h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.diary-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diary-kpi-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.diary-kpi-num {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--gold);
+  margin-top: 4px;
+}
+
+.diary-rate-up {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.diary-rate-down {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.diary-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diary-source-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.diary-source-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+.diary-source-bar {
+  height: 7px;
+  background: #252f47;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.diary-source-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+@media (max-width: 768px) {
+  .diary-grid {
+    grid-template-columns: 1fr;
+  }
+  .diary-kpi-row {
+    grid-template-columns: 1fr;
   }
 }

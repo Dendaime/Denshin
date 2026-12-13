@@ -19,6 +19,8 @@ const CORS_HEADERS = {
 
 const HOYOLAB_OS_SALT = '6s25p5ox5y14umn1p61aqyyvbvvl3lrt';
 const BASE_URL = 'https://bbs-api-os.hoyolab.com/game_record/genshin/api';
+const HOYOLAB_DIARY_URL =
+  'https://sg-hk4e-api.hoyolab.com/event/ysledgeros/month_info';
 const HOYOWIKI_LIST_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_entry_page_list';
 const TRAVELER_IDS = new Set([10000005, 10000007]);
@@ -80,7 +82,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Falta el header Authorization.' }, 401);
     }
 
-    const { account_id, mode = 'roster', avatar_id } = await req.json();
+    const { account_id, mode = 'roster', avatar_id, month = 0 } = await req.json();
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -223,10 +225,61 @@ Deno.serve(async (req: Request) => {
       `ltoken_v2=${creds.ltoken_v2}`
     ];
     if (creds.cookie_token_v2) {
+      cookieParts.push(`account_id_v2=${creds.ltuid_v2}`);
       cookieParts.push(`cookie_token_v2=${creds.cookie_token_v2}`);
     }
     const cookieHeader = cookieParts.join('; ');
     const roleId = String(account.uid).trim();
+
+    // ------------------------------------------------------------------------
+    // MODO DIARY: Diario del Viajero (ysledgeros/month_info)
+    // ------------------------------------------------------------------------
+    if (mode === 'diary') {
+      const m = Number.isInteger(Number(month)) ? Number(month) : 0;
+      const qs = new URLSearchParams({
+        month: String(m),
+        bind_uid: roleId,
+        bind_region: server,
+        bbs_presentation_style: 'fullscreen',
+        bbs_auth_required: 'true',
+        lang: 'es-es'
+      });
+
+      const diaryRes = await fetch(`${HOYOLAB_DIARY_URL}?${qs.toString()}`, {
+        method: 'GET',
+        headers: {
+          'Cookie': cookieHeader,
+          'x-rpc-language': 'es-es',
+          'Referer': 'https://act.hoyolab.com/',
+          'Origin': 'https://act.hoyolab.com'
+        }
+      });
+
+      const diaryJson = await diaryRes.json();
+      if (diaryJson.retcode !== 0 || !diaryJson.data) {
+        if (diaryJson.retcode === -100 && !creds.cookie_token_v2) {
+          return jsonResponse(
+            {
+              error:
+                'El Diario del Viajero requiere también la cookie cookie_token_v2. Agregala en Cuentas → Cookies HoYoLAB.'
+            },
+            400
+          );
+        }
+        return jsonResponse(
+          {
+            error: `HoYoLAB Diario respondió retcode ${diaryJson.retcode}: ${diaryJson.message || 'Error desconocido'}`
+          },
+          502
+        );
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'diary',
+        diary: diaryJson.data
+      });
+    }
 
     // ------------------------------------------------------------------------
     // MODO CHARACTER_DETAIL: character/detail (stats, arma, talentos, artefactos)
