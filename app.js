@@ -17,6 +17,7 @@ const state = {
     rosterElement: 'all',
     rosterAccount: 'all',
     rosterOwned: 'all',
+    showAllCharacters: true,
     showTraveler: false
   }
 };
@@ -232,10 +233,16 @@ function renderDashboardModule() {
   const activeAccounts = state.accounts.filter((a) => a.status === 'active');
   const totalWishesActive = activeAccounts.reduce((sum, a) => sum + (a.wishes_available || 0), 0);
 
+  const nonTravelerChars = state.characters.filter((c) => !c.is_traveler);
+  const nonTravelerIds = new Set(nonTravelerChars.map((c) => c.id));
   const uniqueOwnedCharIds = new Set();
   for (const row of state.accountCharacters.values()) {
-    if (row.owned) uniqueOwnedCharIds.add(row.character_id);
+    if (row.owned && nonTravelerIds.has(row.character_id)) {
+      uniqueOwnedCharIds.add(row.character_id);
+    }
   }
+  const totalCatalog = nonTravelerChars.length;
+  const catalogPct = totalCatalog > 0 ? Math.round((uniqueOwnedCharIds.size / totalCatalog) * 100) : 0;
 
   const highestPityAcc = activeAccounts
     .filter((a) => a.char_pity !== null && a.char_pity !== undefined)
@@ -252,7 +259,8 @@ function renderDashboardModule() {
     </div>
     <div class="summary-card">
       <div class="summary-label">Personajes únicos</div>
-      <div class="summary-value">${uniqueOwnedCharIds.size}</div>
+      <div class="summary-value">${uniqueOwnedCharIds.size} <span class="summary-sub">/ ${totalCatalog}</span></div>
+      <div class="summary-foot">${catalogPct}% del catálogo</div>
     </div>
     <div class="summary-card">
       <div class="summary-label">Mayor pity activo</div>
@@ -770,6 +778,11 @@ function renderRosterModule() {
     if (state.filters.rosterElement !== 'all' && ch.element !== state.filters.rosterElement) return false;
     if (search && !ch.name.toLowerCase().includes(search)) return false;
 
+    const ownedAnywhere = state.accounts.some(
+      (a) => state.accountCharacters.get(`${a.id}:${ch.id}`)?.owned
+    );
+    if (!state.filters.showAllCharacters && !ownedAnywhere) return false;
+
     if (state.filters.rosterOwned !== 'all' && visibleAccounts.length > 0) {
       const cells = visibleAccounts.map((a) => state.accountCharacters.get(`${a.id}:${ch.id}`));
       if (state.filters.rosterOwned === 'owned' && !cells.some((c) => c?.owned)) return false;
@@ -787,7 +800,7 @@ function renderRosterModule() {
   if (filteredChars.length === 0) {
     $('roster-matrix-wrap').innerHTML = `
       <div class="empty-state">
-        No hay personajes para mostrar todavía. Sincronizá una cuenta con HoYoLAB o agregá un personaje manualmente.
+        No hay personajes para mostrar todavía. Sincronizá una cuenta con HoYoLAB o activá "Ver todos los personajes".
       </div>
     `;
     return;
@@ -796,6 +809,12 @@ function renderRosterModule() {
   const headerCols = visibleAccounts.map((a) => `<th>${escapeHtml(a.name)}</th>`).join('');
   const bodyRows = filteredChars
     .map((ch) => {
+      const ownedAnywhere = state.accounts.some(
+        (a) => state.accountCharacters.get(`${a.id}:${ch.id}`)?.owned
+      );
+      const rarityClass = ch.rarity === 5 ? 'rarity-5' : ch.rarity === 4 ? 'rarity-4' : '';
+      const starsHtml = ch.rarity ? `<span class="roster-char-stars">${'★'.repeat(ch.rarity)}</span>` : '';
+
       const cells = visibleAccounts
         .map((acc) => {
           const row = state.accountCharacters.get(`${acc.id}:${ch.id}`);
@@ -816,11 +835,20 @@ function renderRosterModule() {
         .join('');
 
       return `
-        <tr>
+        <tr class="${ownedAnywhere ? '' : 'roster-row-unowned'}">
           <td class="sticky-col">
             <button class="char-name-btn" data-open-char-detail="${ch.id}" title="Ver detalle estilo HoYoLAB">
-              ${ch.icon_url ? `<img class="char-avatar" src="${escapeHtml(ch.icon_url)}" alt="" loading="lazy" />` : ''}
-              <span>${escapeHtml(ch.name)}</span>
+              <div class="roster-portrait-frame ${rarityClass} ${ownedAnywhere ? '' : 'unowned'}">
+                ${
+                  ch.icon_url
+                    ? `<img class="roster-portrait-img" src="${escapeHtml(ch.icon_url)}" alt="" loading="lazy" />`
+                    : `<span class="roster-portrait-placeholder">${escapeHtml(ch.name.charAt(0).toUpperCase())}</span>`
+                }
+              </div>
+              <div class="roster-char-meta">
+                <span>${escapeHtml(ch.name)}</span>
+                ${starsHtml}
+              </div>
             </button>
           </td>
           <td><span class="el-tag el-${escapeHtml(ch.element)}">${escapeHtml(ch.element)}</span></td>
@@ -917,6 +945,11 @@ $('roster-account-filter').addEventListener('change', (e) => {
 
 $('roster-owned-filter').addEventListener('change', (e) => {
   state.filters.rosterOwned = e.target.value;
+  renderRosterModule();
+});
+
+$('roster-show-all').addEventListener('change', (e) => {
+  state.filters.showAllCharacters = e.target.checked;
   renderRosterModule();
 });
 

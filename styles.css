@@ -1401,3 +1401,74 @@ input:focus, select:focus {
     padding-bottom: 6px;
   }
 }
+
+/* ========================================================================== */
+/* RETRATOS GRANDES ESTILO HOYOLAB EN ROSTER                                  */
+/* ========================================================================== */
+.roster-portrait-frame {
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(150deg, #323c54 0%, #1d2436 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  position: relative;
+}
+
+.roster-portrait-frame.rarity-5 {
+  background: linear-gradient(150deg, #b97d3b 0%, #7d4e21 100%);
+  border-color: rgba(230, 194, 120, 0.55);
+}
+
+.roster-portrait-frame.rarity-4 {
+  background: linear-gradient(150deg, #7f64b5 0%, #4e3d78 100%);
+  border-color: rgba(184, 132, 245, 0.48);
+}
+
+.roster-portrait-frame.unowned {
+  filter: grayscale(0.85) brightness(0.68);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.roster-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.roster-portrait-placeholder {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.roster-char-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.roster-char-stars {
+  font-size: 0.72rem;
+  color: var(--gold);
+  letter-spacing: 1px;
+  line-height: 1;
+}
+
+.roster-row-unowned {
+  opacity: 0.72;
+}
+
+@media (max-width: 768px) {
+  .roster-portrait-frame {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+  }
+}

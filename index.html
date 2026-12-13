@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -159,6 +159,10 @@
               <option value="missing">Sin obtener</option>
               <option value="c6">Solo C6</option>
             </select>
+            <label class="checkbox-inline">
+              <input id="roster-show-all" type="checkbox" checked />
+              <span>Ver todos los personajes</span>
+            </label>
             <label class="checkbox-inline">
               <input id="roster-show-traveler" type="checkbox" />
               <span>Mostrar Viajero</span>
@@ -445,6 +449,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=4"></script>
 </body>
 </html>
