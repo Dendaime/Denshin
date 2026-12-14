@@ -6,7 +6,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 // ============================================================================
 const state = {
   user: null,
-  activeModule: 'dashboard',
+  activeModule: 'general',
   accounts: [],
   syncStatusMap: new Map(), // account_id -> { has_hoyolab_credentials, credentials_updated_at }
   characters: [],
@@ -225,8 +225,7 @@ async function loadAllData() {
     }
   }
 
-  renderDashboardModule();
-  renderAccountsModule();
+  renderGeneralModule();
   renderRosterModule();
   syncHistoryAccountSelector();
   syncDiaryAccountSelector();
@@ -260,7 +259,7 @@ async function maybeAutoSyncCatalog() {
       const charRes = await supabase.from('characters').select('*').order('name', { ascending: true });
       if (!charRes.error && charRes.data) {
         state.characters = charRes.data;
-        renderDashboardModule();
+        renderGeneralModule();
         renderRosterModule();
       }
     }
@@ -279,8 +278,7 @@ function switchModule(mod) {
   document.querySelectorAll('[data-module]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.module === mod);
   });
-  $('module-dashboard').classList.toggle('hidden', mod !== 'dashboard');
-  $('module-accounts').classList.toggle('hidden', mod !== 'accounts');
+  $('module-general').classList.toggle('hidden', mod !== 'general');
   $('module-history').classList.toggle('hidden', mod !== 'history');
   $('module-diary').classList.toggle('hidden', mod !== 'diary');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
@@ -297,9 +295,9 @@ document.querySelectorAll('[data-module]').forEach((btn) => {
 });
 
 // ============================================================================
-// DASHBOARD: ESTADÍSTICAS GENERALES, RESINA Y ESTADO POR CUENTA
+// GENERAL: RESUMEN GLOBAL + CUENTAS UNIFICADAS (RESINA, RECURSOS Y PITY)
 // ============================================================================
-function renderDashboardModule() {
+function renderGeneralModule() {
   const activeAccounts = state.accounts.filter((a) => a.status === 'active');
   const totalWishesActive = activeAccounts.reduce((sum, a) => sum + (a.wishes_available || 0), 0);
 
@@ -318,7 +316,7 @@ function renderDashboardModule() {
     .filter((a) => a.char_pity !== null && a.char_pity !== undefined)
     .sort((a, b) => (b.char_pity ?? 0) - (a.char_pity ?? 0))[0];
 
-  $('dashboard-kpis').innerHTML = `
+  $('general-kpis').innerHTML = `
     <div class="summary-card">
       <div class="summary-label">Cuentas activas</div>
       <div class="summary-value">${activeAccounts.length} <span class="summary-sub">/ ${state.accounts.length}</span></div>
@@ -339,19 +337,42 @@ function renderDashboardModule() {
     </div>
   `;
 
-  if (state.accounts.length === 0) {
-    $('dashboard-cards').innerHTML = `
-      <div class="empty-state">
-        Todavía no cargaste cuentas. Andá a <strong>Cuentas y Pity</strong> para crear tu primera cuenta y vincular HoYoLAB.
+  const filtered = state.accounts.filter(
+    (a) => state.filters.accountStatus === 'all' || a.status === state.filters.accountStatus
+  );
+
+  if (filtered.length === 0) {
+    $('general-cards').innerHTML = `
+      <div class="empty-state" style="grid-column: 1 / -1;">
+        No hay cuentas para mostrar. Tocá <strong>+ Nueva cuenta</strong> para agregar tu primera cuenta.
       </div>
     `;
     return;
   }
 
-  $('dashboard-cards').innerHTML = state.accounts.map((acc) => renderDashboardCard(acc)).join('');
+  $('general-cards').innerHTML = filtered.map((acc) => renderUnifiedAccountCard(acc)).join('');
 }
 
-function renderDashboardCard(acc) {
+function renderPityRow(label, pity, maxPity, extraBadgesHtml, last5Star) {
+  const hasInfo = pity !== null && pity !== undefined;
+  const pct = hasInfo ? Math.min(100, Math.round((pity / maxPity) * 100)) : 0;
+
+  return `
+    <div class="pity-row">
+      <div class="pity-row-top">
+        <strong>${escapeHtml(label)}</strong>
+        <span>${hasInfo ? `${pity} / ${maxPity}` : '<span class="muted">Sin información</span>'}</span>
+      </div>
+      ${hasInfo ? `<div class="pity-bar"><div class="pity-fill" style="width:${pct}%"></div></div>` : ''}
+      <div class="pity-sub">
+        <span>${extraBadgesHtml || ''}</span>
+        <span>${last5Star ? `Último 5★: ${escapeHtml(last5Star)}` : ''}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderUnifiedAccountCard(acc) {
   const hasCreds = Boolean(state.syncStatusMap.get(acc.id)?.has_hoyolab_credentials);
   const snap = acc.dashboard_data || null;
   const syncedAt = acc.last_dashboard_sync_at || snap?.synced_at || null;
@@ -362,17 +383,38 @@ function renderDashboardCard(acc) {
   const resinPct = liveResin ? Math.min(100, Math.round((liveResin.current / liveResin.max) * 100)) : 0;
   const resinHigh = liveResin && liveResin.current >= liveResin.max - 20;
 
-  const lastSyncLabel = syncedAt
-    ? `Actualizado: ${new Date(syncedAt).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-    : 'Sin datos de HoYoLAB aún';
+  let charBadges = '';
+  if (acc.char_fifty_fifty_losses >= 3) {
+    charBadges += `<span class="badge badge-radiance">Capturando Radiancia (3/3)</span> `;
+  } else if (acc.char_fifty_fifty_losses > 0) {
+    charBadges += `<span class="badge badge-hiatus">${acc.char_fifty_fifty_losses} 50/50 perdidos</span> `;
+  }
+  if (acc.char_guaranteed === true) {
+    charBadges += `<span class="badge badge-guaranteed">Asegurado</span>`;
+  } else if (acc.char_guaranteed === false) {
+    charBadges += `<span class="muted">50/50</span>`;
+  } else {
+    charBadges += `<span class="muted">Sin info</span>`;
+  }
+
+  let weaponBadges = '';
+  if (acc.weapon_guaranteed === true) {
+    weaponBadges += `<span class="badge badge-guaranteed">Asegurado</span> `;
+  } else if (acc.weapon_guaranteed === false) {
+    weaponBadges += `<span class="muted">No asegurado</span> `;
+  }
+  if (acc.weapon_fate_points !== null && acc.weapon_fate_points !== undefined) {
+    weaponBadges += `<span class="muted">Senda ${acc.weapon_fate_points}/1</span>`;
+  }
 
   return `
-    <article class="dash-card status-${escapeHtml(acc.status)}">
-      <div class="dash-card-head">
+    <article class="account-card status-${escapeHtml(acc.status)}">
+      <div class="account-head">
         <div>
           <h3 class="account-title">${escapeHtml(acc.name)}</h3>
           <div class="account-meta">
             ${stats?.role_level ? `AR ${stats.role_level} · ` : ''}${acc.uid ? `UID ${escapeHtml(acc.uid)}` : 'Sin UID'}
+            ${stats ? ` · 📅 ${stats.active_day_number ?? '—'}d · 🏆 ${stats.achievement_number ?? '—'}` : ''}
           </div>
         </div>
         <span class="badge badge-${escapeHtml(acc.status)}">
@@ -380,6 +422,33 @@ function renderDashboardCard(acc) {
         </span>
       </div>
 
+      <!-- RECURSOS EN MANO + ACCESO RÁPIDO MANUAL / CÁMARA -->
+      <div class="resources-card-box">
+        <div class="resources-card-top">
+          <div>
+            <div class="small muted">Deseos en mano</div>
+            <div class="wishes-big">${acc.wishes_available ?? 0}</div>
+          </div>
+          <div class="target-chip">
+            <div class="small muted">Próximo objetivo</div>
+            <strong>${escapeHtml(acc.next_target || acc.status_note || '—')}</strong>
+          </div>
+        </div>
+
+        <div class="currency-chips">
+          <span class="currency-chip">✦ Protos: <strong>${(acc.primogems ?? 0).toLocaleString('es-AR')}</strong></span>
+          <span class="currency-chip">❖ Génesis: <strong>${(acc.genesis_crystals ?? 0).toLocaleString('es-AR')}</strong></span>
+          <span class="currency-chip">❂ Entrelaz.: <strong>${acc.intertwined_fates ?? 0}</strong></span>
+          <span class="currency-chip">❄ Destin.: <strong>${acc.acquaint_fates ?? 0}</strong></span>
+        </div>
+
+        <div class="resources-quick-actions">
+          <button class="btn btn-secondary btn-sm" data-open-resources="${acc.id}" data-res-mode="manual">✎ Cargar manual</button>
+          <button class="btn btn-secondary btn-sm" data-open-resources="${acc.id}" data-res-mode="camera">📷 Escanear cámara</button>
+        </div>
+      </div>
+
+      <!-- RESINA Y ESTADO HOYOLAB -->
       ${
         liveResin
           ? `
@@ -416,177 +485,12 @@ function renderDashboardCard(acc) {
           </div>
         </div>
       `
-          : `
-        <div class="dash-empty-note">
-          ${
-            snap?.daily_note_error
-              ? `No se pudo leer dailyNote (${escapeHtml(snap.daily_note_error)}). Activá "Notas en tiempo real" en HoYoLAB.`
-              : hasCreds && acc.uid
-                ? 'Tocá <strong>↻ Actualizar estado</strong> para traer tu resina, encargos y estadísticas.'
-                : 'Configurá UID y cookies de HoYoLAB en <strong>Cuentas y Pity</strong> para ver resina y estadísticas.'
-          }
-        </div>
-      `
-      }
-
-      ${
-        stats
-          ? `
-        <div class="dash-stats-strip">
-          <span>📅 ${stats.active_day_number ?? '—'} días</span>
-          <span>🏆 ${stats.achievement_number ?? '—'} logros</span>
-          <span>✦ ${acc.wishes_available ?? 0} deseos</span>
-          <span>🎯 Pity ${acc.char_pity ?? '—'}</span>
-        </div>
-      `
-          : `
-        <div class="dash-stats-strip">
-          <span>✦ ${acc.wishes_available ?? 0} deseos</span>
-          <span>🎯 Pity ${acc.char_pity ?? '—'}</span>
-          <span>${escapeHtml(acc.next_target || acc.status_note || '')}</span>
-        </div>
-      `
-      }
-
-      <div class="card-actions dash-card-foot">
-        <span class="small muted">${escapeHtml(lastSyncLabel)}</span>
-        ${
-          hasCreds && acc.uid
-            ? `<button class="btn btn-primary btn-sm" data-sync-dashboard="${acc.id}">↻ Actualizar estado</button>`
+          : hasCreds && acc.uid
+            ? `<div class="dash-empty-note">Tocá <strong>↻ Estado</strong> abajo para traer tu resina, encargos y estadísticas de HoYoLAB.</div>`
             : ''
-        }
-      </div>
-    </article>
-  `;
-}
+      }
 
-$('dashboard-cards').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-sync-dashboard]');
-  if (btn) syncAccountWithHoyolab(btn.dataset.syncDashboard, btn, 'dashboard');
-});
-
-// ============================================================================
-// CUENTAS Y PITY
-// ============================================================================
-function renderAccountsModule() {
-  const activeAccounts = state.accounts.filter((a) => a.status === 'active');
-  const totalWishesActive = activeAccounts.reduce((sum, a) => sum + (a.wishes_available || 0), 0);
-  const totalWishesAll = state.accounts.reduce((sum, a) => sum + (a.wishes_available || 0), 0);
-  const configuredSync = state.accounts.filter(
-    (a) => state.syncStatusMap.get(a.id)?.has_hoyolab_credentials
-  ).length;
-
-  $('accounts-summary').innerHTML = `
-    <div class="summary-card">
-      <div class="summary-label">Cuentas activas</div>
-      <div class="summary-value">${activeAccounts.length} <span class="summary-sub">/ ${state.accounts.length}</span></div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-label">Deseos (activas)</div>
-      <div class="summary-value">${totalWishesActive}</div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-label">Deseos (total)</div>
-      <div class="summary-value">${totalWishesAll}</div>
-    </div>
-    <div class="summary-card">
-      <div class="summary-label">HoYoLAB vinculado</div>
-      <div class="summary-value">${configuredSync}</div>
-    </div>
-  `;
-
-  const filtered = state.accounts.filter(
-    (a) => state.filters.accountStatus === 'all' || a.status === state.filters.accountStatus
-  );
-
-  if (filtered.length === 0) {
-    $('accounts-grid').innerHTML = `
-      <div class="empty-state">
-        No hay cuentas para mostrar. Tocá <strong>+ Nueva cuenta</strong> para agregar tu primera cuenta.
-      </div>
-    `;
-    return;
-  }
-
-  $('accounts-grid').innerHTML = filtered.map((acc) => renderAccountCard(acc)).join('');
-}
-
-function renderPityRow(label, pity, maxPity, extraBadgesHtml, last5Star) {
-  const hasInfo = pity !== null && pity !== undefined;
-  const pct = hasInfo ? Math.min(100, Math.round((pity / maxPity) * 100)) : 0;
-
-  return `
-    <div class="pity-row">
-      <div class="pity-row-top">
-        <strong>${escapeHtml(label)}</strong>
-        <span>${hasInfo ? `${pity} / ${maxPity}` : '<span class="muted">Sin información</span>'}</span>
-      </div>
-      ${hasInfo ? `<div class="pity-bar"><div class="pity-fill" style="width:${pct}%"></div></div>` : ''}
-      <div class="pity-sub">
-        <span>${extraBadgesHtml || ''}</span>
-        <span>${last5Star ? `Último 5★: ${escapeHtml(last5Star)}` : ''}</span>
-      </div>
-    </div>
-  `;
-}
-
-function renderAccountCard(acc) {
-  const syncInfo = state.syncStatusMap.get(acc.id);
-  const hasCreds = Boolean(syncInfo?.has_hoyolab_credentials);
-
-  let charBadges = '';
-  if (acc.char_fifty_fifty_losses >= 3) {
-    charBadges += `<span class="badge badge-radiance">Capturando Radiancia (3/3)</span> `;
-  } else if (acc.char_fifty_fifty_losses > 0) {
-    charBadges += `<span class="badge badge-hiatus">${acc.char_fifty_fifty_losses} 50/50 perdidos</span> `;
-  }
-  if (acc.char_guaranteed === true) {
-    charBadges += `<span class="badge badge-guaranteed">Asegurado</span>`;
-  } else if (acc.char_guaranteed === false) {
-    charBadges += `<span class="muted">50/50</span>`;
-  } else {
-    charBadges += `<span class="muted">Sin info</span>`;
-  }
-
-  let weaponBadges = '';
-  if (acc.weapon_guaranteed === true) {
-    weaponBadges += `<span class="badge badge-guaranteed">Asegurado</span> `;
-  } else if (acc.weapon_guaranteed === false) {
-    weaponBadges += `<span class="muted">No asegurado</span> `;
-  }
-  if (acc.weapon_fate_points !== null && acc.weapon_fate_points !== undefined) {
-    weaponBadges += `<span class="muted">Senda ${acc.weapon_fate_points}/1</span>`;
-  }
-
-  const lastSync = acc.last_hoyolab_sync_at
-    ? `Sync Roster: ${new Date(acc.last_hoyolab_sync_at).toLocaleDateString('es-AR')}`
-    : 'Sin sync HoYoLAB';
-
-  return `
-    <article class="account-card status-${escapeHtml(acc.status)}">
-      <div class="account-head">
-        <div>
-          <h3 class="account-title">${escapeHtml(acc.name)}</h3>
-          <div class="account-meta">
-            ${acc.uid ? `UID ${escapeHtml(acc.uid)}` : 'Sin UID'} · ${escapeHtml(lastSync)}
-          </div>
-        </div>
-        <span class="badge badge-${escapeHtml(acc.status)}">
-          ${escapeHtml(STATUS_LABELS[acc.status] || acc.status)}
-        </span>
-      </div>
-
-      <div class="resources-box">
-        <div>
-          <div class="small muted">Deseos en mano</div>
-          <div class="wishes-big">${acc.wishes_available ?? 0}</div>
-        </div>
-        <div class="target-chip">
-          <div class="small muted">Próximo objetivo</div>
-          <strong>${escapeHtml(acc.next_target || acc.status_note || '—')}</strong>
-        </div>
-      </div>
-
+      <!-- PITY Y ÚLTIMOS 5★ POR BANNER -->
       <div class="pity-list">
         ${renderPityRow('Promocional', acc.char_pity, 90, charBadges, acc.char_last_5star)}
         ${renderPityRow('Armas', acc.weapon_pity, 80, weaponBadges, acc.weapon_last_5star)}
@@ -601,11 +505,14 @@ function renderAccountCard(acc) {
       <div class="card-actions">
         <button class="btn btn-secondary btn-sm" data-edit-account="${acc.id}">Editar</button>
         <button class="btn btn-ghost btn-sm" data-hoyolab-creds="${acc.id}">
-          ${hasCreds ? 'Cookies HoYoLAB ✓' : 'Configurar HoYoLAB'}
+          ${hasCreds ? 'HoYoLAB ✓' : 'Configurar HoYoLAB'}
         </button>
         ${
           hasCreds && acc.uid
-            ? `<button class="btn btn-primary btn-sm" data-sync-hoyolab="${acc.id}">Sincronizar Roster</button>`
+            ? `
+          <button class="btn btn-primary btn-sm" data-sync-dashboard="${acc.id}">↻ Estado</button>
+          <button class="btn btn-secondary btn-sm" data-sync-hoyolab="${acc.id}">↻ Personajes</button>
+        `
             : ''
         }
       </div>
@@ -615,15 +522,21 @@ function renderAccountCard(acc) {
 
 $('accounts-status-filter').addEventListener('change', (e) => {
   state.filters.accountStatus = e.target.value;
-  renderAccountsModule();
+  renderGeneralModule();
 });
 
-$('accounts-grid').addEventListener('click', (e) => {
+$('general-cards').addEventListener('click', (e) => {
+  const resBtn = e.target.closest('[data-open-resources]');
+  if (resBtn) return openResourcesModal(resBtn.dataset.openResources, resBtn.dataset.resMode || 'manual');
+
   const editBtn = e.target.closest('[data-edit-account]');
   if (editBtn) return openAccountModal(editBtn.dataset.editAccount);
 
   const credsBtn = e.target.closest('[data-hoyolab-creds]');
   if (credsBtn) return openHoyolabModal(credsBtn.dataset.hoyolabCreds);
+
+  const dashBtn = e.target.closest('[data-sync-dashboard]');
+  if (dashBtn) return syncAccountWithHoyolab(dashBtn.dataset.syncDashboard, dashBtn, 'dashboard');
 
   const syncBtn = e.target.closest('[data-sync-hoyolab]');
   if (syncBtn) return syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn, 'roster');
@@ -655,6 +568,7 @@ function openAccountModal(accountId) {
 
   $('acc-wishes').value = acc?.wishes_available ?? 0;
   $('acc-primos').value = acc?.primogems ?? 0;
+  $('acc-genesis').value = acc?.genesis_crystals ?? 0;
   $('acc-intertwined').value = acc?.intertwined_fates ?? 0;
   $('acc-acquaint').value = acc?.acquaint_fates ?? 0;
 
@@ -694,6 +608,7 @@ $('form-account').addEventListener('submit', async (e) => {
     status_note: $('acc-note').value.trim() || null,
     wishes_available: parseOptionalInt($('acc-wishes').value) ?? 0,
     primogems: parseOptionalInt($('acc-primos').value) ?? 0,
+    genesis_crystals: parseOptionalInt($('acc-genesis').value) ?? 0,
     intertwined_fates: parseOptionalInt($('acc-intertwined').value) ?? 0,
     acquaint_fates: parseOptionalInt($('acc-acquaint').value) ?? 0,
     char_pity: parseOptionalInt($('acc-char-pity').value),
@@ -986,7 +901,7 @@ $('roster-matrix-wrap').addEventListener('click', async (e) => {
   if (error) return showToast(`Error actualizando: ${error.message}`);
 
   state.accountCharacters.set(`${account_id}:${character_id}`, data);
-  renderDashboardModule();
+  renderGeneralModule();
   renderRosterModule();
 });
 
@@ -2081,3 +1996,304 @@ $('btn-diary-sync').addEventListener('click', () => {
   fetchDiaryFromHoyolab();
 });
 
+
+// ============================================================================
+// MODAL RECURSOS RÁPIDOS: CARGA MANUAL + ESCANEO POR CÁMARA (OCR POR ÍCONOS)
+// ============================================================================
+let tesseractLoaderPromise = null;
+
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tesseractLoaderPromise) {
+    tesseractLoaderPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => reject(new Error('No se pudo cargar el motor OCR'));
+      document.head.appendChild(s);
+    });
+  }
+  return tesseractLoaderPromise;
+}
+
+function switchResourcesTab(tab) {
+  document.querySelectorAll('[data-res-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.resTab === tab);
+  });
+  $('res-camera-panel').classList.toggle('hidden', tab !== 'camera');
+}
+
+function updateResourcesPreview() {
+  const primos = Math.max(0, parseOptionalInt($('res-primos').value) ?? 0);
+  const genesis = Math.max(0, parseOptionalInt($('res-genesis').value) ?? 0);
+  const intertwined = Math.max(0, parseOptionalInt($('res-intertwined').value) ?? 0);
+  const combined = primos + genesis;
+  const totalWishes = Math.floor(combined / 160) + intertwined;
+  const remainder = combined % 160;
+
+  $('res-total-wishes').textContent = String(totalWishes);
+  $('res-remainder').textContent = `${remainder} / 160`;
+}
+
+function openResourcesModal(accountId, mode = 'manual') {
+  const acc = state.accounts.find((a) => a.id === accountId);
+  if (!acc) return;
+
+  $('modal-resources-title').textContent = `Recursos · ${acc.name}`;
+  $('res-account-id').value = acc.id;
+  $('res-primos').value = acc.primogems ?? 0;
+  $('res-genesis').value = acc.genesis_crystals ?? 0;
+  $('res-intertwined').value = acc.intertwined_fates ?? 0;
+  $('res-acquaint').value = acc.acquaint_fates ?? 0;
+
+  $('res-camera-preview-wrap').classList.add('hidden');
+  $('res-ocr-status').classList.add('hidden');
+  $('res-ocr-chips').classList.add('hidden');
+  $('res-ocr-chips').innerHTML = '';
+  $('res-camera-input').value = '';
+  $('res-gallery-input').value = '';
+
+  switchResourcesTab(mode);
+  updateResourcesPreview();
+  $('modal-resources').showModal();
+}
+
+document.querySelectorAll('[data-res-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchResourcesTab(btn.dataset.resTab));
+});
+
+['res-primos', 'res-genesis', 'res-intertwined', 'res-acquaint'].forEach((id) => {
+  $(id).addEventListener('input', updateResourcesPreview);
+});
+
+document.querySelectorAll('[data-delta-primos]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const delta = Number(btn.dataset.deltaPrimos);
+    const curr = parseOptionalInt($('res-primos').value) ?? 0;
+    $('res-primos').value = String(Math.max(0, curr + delta));
+    updateResourcesPreview();
+  });
+});
+
+document.querySelectorAll('[data-delta-fates]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const delta = Number(btn.dataset.deltaFates);
+    const curr = parseOptionalInt($('res-intertwined').value) ?? 0;
+    $('res-intertwined').value = String(Math.max(0, curr + delta));
+    updateResourcesPreview();
+  });
+});
+
+// Convertir RGB a HSV para clasificar el ícono a la izquierda de cada número detectado
+function rgbToHsv(r, g, b) {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === rn) h = ((gn - bn) / d) % 6;
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = max === 0 ? 0 : d / max;
+  return { h, s, v: max };
+}
+
+function classifyIconPatch(ctx, bbox) {
+  const hBox = Math.max(12, bbox.y1 - bbox.y0);
+  const patchW = Math.round(hBox * 1.45);
+  const patchX = Math.max(0, Math.round(bbox.x0 - patchW - hBox * 0.2));
+  const patchY = Math.max(0, Math.round(bbox.y0 - hBox * 0.25));
+  const patchH = Math.min(ctx.canvas.height - patchY, Math.round(hBox * 1.5));
+  const safeW = Math.min(ctx.canvas.width - patchX, patchW);
+
+  if (safeW < 6 || patchH < 6) return 'unknown';
+
+  const imgData = ctx.getImageData(patchX, patchY, safeW, patchH).data;
+  let pinkPixels = 0;
+  let cyanPixels = 0;
+  let brightWhitePixels = 0;
+
+  for (let i = 0; i < imgData.length; i += 4) {
+    const { h, s, v } = rgbToHsv(imgData[i], imgData[i + 1], imgData[i + 2]);
+    if (v < 0.35) continue;
+    if (s > 0.24 && (h >= 270 || h <= 15)) {
+      pinkPixels++;
+    } else if (s > 0.26 && h >= 175 && h <= 235) {
+      cyanPixels++;
+    } else if (v > 0.72 && s <= 0.26) {
+      brightWhitePixels++;
+    }
+  }
+
+  if (pinkPixels >= 18 && pinkPixels > cyanPixels * 0.6) return 'intertwined';
+  if (cyanPixels >= 24 && cyanPixels > brightWhitePixels * 0.8) return 'cyan_icon';
+  if (brightWhitePixels >= 20) return 'primogems';
+  return 'unknown';
+}
+
+async function processCameraFile(file) {
+  if (!file) return;
+  const statusEl = $('res-ocr-status');
+  const chipsEl = $('res-ocr-chips');
+  const canvas = $('res-camera-canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  statusEl.textContent = 'Cargando imagen y preparando reconocimiento...';
+  statusEl.classList.remove('hidden');
+  chipsEl.classList.add('hidden');
+  chipsEl.innerHTML = '';
+
+  const imgUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = imgUrl;
+    });
+
+    const maxW = 1400;
+    const scale = Math.min(1, maxW / img.width);
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    $('res-camera-preview-wrap').classList.remove('hidden');
+
+    statusEl.textContent = 'Cargando motor OCR (solo la primera vez tarda unos segundos)...';
+    const Tesseract = await loadTesseract();
+
+    statusEl.textContent = 'Reconociendo números e íconos en pantalla...';
+    const result = await Tesseract.recognize(canvas, 'eng', {
+      logger: (m) => {
+        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+          statusEl.textContent = `Analizando pantalla... ${Math.round(m.progress * 100)}%`;
+        }
+      }
+    });
+
+    const words = (result?.data?.words || [])
+      .map((w) => {
+        const clean = String(w.text || '').replace(/[^\d]/g, '');
+        if (!clean) return null;
+        const val = Number.parseInt(clean, 10);
+        if (Number.isNaN(val) || val > 9999999) return null;
+        return {
+          value: val,
+          bbox: w.bbox,
+          iconKind: classifyIconPatch(ctx, w.bbox)
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+
+    if (words.length === 0) {
+      statusEl.textContent =
+        'No se detectaron números claros. Intentá acercar más la cámara a la barra de recursos con buena nitidez.';
+      return;
+    }
+
+    // Asignación inteligente por ícono + orden espacial de izquierda a derecha
+    let detectedPrimos = null;
+    let detectedGenesis = null;
+    let detectedIntertwined = null;
+    let detectedAcquaint = null;
+
+    for (const w of words) {
+      if (w.iconKind === 'intertwined' && detectedIntertwined === null) {
+        detectedIntertwined = w.value;
+      } else if (w.iconKind === 'primogems' && detectedPrimos === null) {
+        detectedPrimos = w.value;
+      } else if (w.iconKind === 'cyan_icon') {
+        if (detectedPrimos === null && detectedGenesis === null) {
+          detectedGenesis = w.value;
+        } else if (detectedAcquaint === null) {
+          detectedAcquaint = w.value;
+        }
+      }
+    }
+
+    // Fallback: si no se detectó por ícono pero hay números claros, asignar el mayor a Protogemas
+    if (detectedPrimos === null && words.length > 0) {
+      const remaining = words.filter(
+        (w) => w.value !== detectedIntertwined && w.value !== detectedGenesis && w.value !== detectedAcquaint
+      );
+      if (remaining.length > 0) {
+        const biggest = remaining.slice().sort((a, b) => b.value - a.value)[0];
+        detectedPrimos = biggest.value;
+      }
+    }
+
+    if (detectedPrimos !== null) $('res-primos').value = String(detectedPrimos);
+    if (detectedGenesis !== null) $('res-genesis').value = String(detectedGenesis);
+    if (detectedIntertwined !== null) $('res-intertwined').value = String(detectedIntertwined);
+    if (detectedAcquaint !== null) $('res-acquaint').value = String(detectedAcquaint);
+    updateResourcesPreview();
+
+    statusEl.textContent = `¡Listo! Se detectaron ${words.length} números. Verificá los campos abajo (o tocá un número detectado para asignarlo):`;
+    chipsEl.innerHTML =
+      `<span class="small muted">Detectados:</span> ` +
+      words
+        .map(
+          (w) =>
+            `<button type="button" class="pill" data-apply-ocr-val="${w.value}" title="Tocá para copiar este número">${w.value.toLocaleString('es-AR')}</button>`
+        )
+        .join('');
+    chipsEl.classList.remove('hidden');
+  } catch (err) {
+    statusEl.textContent = `Error al escanear: ${err instanceof Error ? err.message : 'Intentá con otra foto'}`;
+  } finally {
+    URL.revokeObjectURL(imgUrl);
+  }
+}
+
+$('res-camera-input').addEventListener('change', (e) => processCameraFile(e.target.files?.[0]));
+$('res-gallery-input').addEventListener('change', (e) => processCameraFile(e.target.files?.[0]));
+
+// Permitir tocar cualquier chip de número detectado para pegarlo en el campo enfocado (o Protogemas por defecto)
+let lastFocusedResInput = $('res-primos');
+['res-primos', 'res-genesis', 'res-intertwined', 'res-acquaint'].forEach((id) => {
+  $(id).addEventListener('focus', () => {
+    lastFocusedResInput = $(id);
+  });
+});
+
+$('res-ocr-chips').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-apply-ocr-val]');
+  if (!btn || !lastFocusedResInput) return;
+  lastFocusedResInput.value = btn.dataset.applyOcrVal;
+  updateResourcesPreview();
+  showToast(`Valor ${btn.dataset.applyOcrVal} asignado`);
+});
+
+$('form-resources').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const id = $('res-account-id').value;
+  const primogems = Math.max(0, parseOptionalInt($('res-primos').value) ?? 0);
+  const genesis_crystals = Math.max(0, parseOptionalInt($('res-genesis').value) ?? 0);
+  const intertwined_fates = Math.max(0, parseOptionalInt($('res-intertwined').value) ?? 0);
+  const acquaint_fates = Math.max(0, parseOptionalInt($('res-acquaint').value) ?? 0);
+  const wishes_available = Math.floor((primogems + genesis_crystals) / 160) + intertwined_fates;
+
+  const { error } = await supabase
+    .from('accounts')
+    .update({
+      primogems,
+      genesis_crystals,
+      intertwined_fates,
+      acquaint_fates,
+      wishes_available
+    })
+    .eq('id', id);
+
+  if (error) return showToast(`Error guardando recursos: ${error.message}`);
+
+  $('modal-resources').close();
+  showToast(`Recursos guardados · ${wishes_available} deseos equivalentes`);
+  await loadAllData();
+});

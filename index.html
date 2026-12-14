@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=7" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -57,11 +57,10 @@
       <div class="topbar-left">
         <span class="brand-inline">✦ Denshin</span>
         <nav class="module-nav desktop-nav" aria-label="Navegación principal">
-          <button class="nav-tab active" data-module="dashboard">Dashboard</button>
-          <button class="nav-tab" data-module="accounts">Cuentas</button>
+          <button class="nav-tab active" data-module="general">General</button>
           <button class="nav-tab" data-module="history">Historial</button>
           <button class="nav-tab" data-module="diary">Diario</button>
-          <button class="nav-tab" data-module="roster">Roster</button>
+          <button class="nav-tab" data-module="roster">Personajes</button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -72,31 +71,14 @@
 
     <main class="main-content">
       <!-- ================================================================ -->
-      <!-- DASHBOARD: ESTADÍSTICAS GENERALES, RESINA Y ESTADO POR CUENTA    -->
+      <!-- GENERAL: RESUMEN GLOBAL, CUENTAS, RESINA, RECURSOS Y PITY        -->
       <!-- ================================================================ -->
-      <section id="module-dashboard" class="module-view">
+      <section id="module-general" class="module-view">
         <div class="section-header">
           <div>
-            <h2>Dashboard</h2>
+            <h2>General</h2>
             <p class="muted">
-              Resumen general de tus cuentas, resina en tiempo real, encargos y estadísticas de HoYoLAB.
-            </p>
-          </div>
-        </div>
-
-        <div id="dashboard-kpis" class="summary-grid"></div>
-        <div id="dashboard-cards" class="dashboard-grid"></div>
-      </section>
-
-      <!-- ================================================================ -->
-      <!-- CUENTAS: RECURSOS EN MANO Y ESTADO DE PITY POR CUENTA            -->
-      <!-- ================================================================ -->
-      <section id="module-accounts" class="module-view hidden">
-        <div class="section-header">
-          <div>
-            <h2>Cuentas</h2>
-            <p class="muted">
-              Registro manual rápido de deseos, pity, últimos 5★ obtenidos y vinculación con HoYoLAB.
+              Estado global, resina, recursos en mano y pity de todas tus cuentas en una sola vista.
             </p>
           </div>
           <div class="section-actions">
@@ -112,8 +94,8 @@
           </div>
         </div>
 
-        <div id="accounts-summary" class="summary-grid"></div>
-        <div id="accounts-grid" class="accounts-grid"></div>
+        <div id="general-kpis" class="summary-grid"></div>
+        <div id="general-cards" class="general-grid"></div>
       </section>
 
       <!-- ================================================================ -->
@@ -184,7 +166,7 @@
           <div>
             <h2>Diario del Viajero</h2>
             <p class="muted">
-              Ingresos diarios y mensuales de protogemas y mora consultados en modo solo lectura desde HoYoLAB.
+              Ingresos diarios y mensuales de protogemas y mora archivados en Supabase.
             </p>
           </div>
           <div class="section-actions">
@@ -200,14 +182,14 @@
       </section>
 
       <!-- ================================================================ -->
-      <!-- ROSTER: PERSONAJES Y CONSTELACIONES MULTI-CUENTA                 -->
+      <!-- PERSONAJES: CATÁLOGO Y CONSTELACIONES MULTI-CUENTA               -->
       <!-- ================================================================ -->
       <section id="module-roster" class="module-view hidden">
         <div class="section-header">
           <div>
-            <h2>Roster</h2>
+            <h2>Personajes</h2>
             <p class="muted">
-              Matriz comparativa multi-cuenta. Tocá cualquier celda para editar o sincronizá desde HoYoLAB.
+              Matriz comparativa multi-cuenta. Tocá un personaje para ver su build o una celda para editar constelación.
             </p>
           </div>
           <div class="section-actions">
@@ -262,13 +244,9 @@
 
     <!-- BARRA DE NAVEGACIÓN INFERIOR PARA MÓVILES (iPhone 16 Pro Max / iOS / Android) -->
     <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
-      <button class="mobile-nav-item active" data-module="dashboard">
+      <button class="mobile-nav-item active" data-module="general">
         <span class="mobile-nav-icon">◈</span>
-        <span>Dashboard</span>
-      </button>
-      <button class="mobile-nav-item" data-module="accounts">
-        <span class="mobile-nav-icon">✦</span>
-        <span>Cuentas</span>
+        <span>General</span>
       </button>
       <button class="mobile-nav-item" data-module="history">
         <span class="mobile-nav-icon">◷</span>
@@ -280,10 +258,100 @@
       </button>
       <button class="mobile-nav-item" data-module="roster">
         <span class="mobile-nav-icon">❖</span>
-        <span>Roster</span>
+        <span>Personajes</span>
       </button>
     </nav>
   </div>
+
+  <!-- MODAL: ACTUALIZACIÓN RÁPIDA DE RECURSOS (MANUAL + CÁMARA OCR) -->
+  <dialog id="modal-resources" class="modal">
+    <form id="form-resources" method="dialog" class="modal-card modal-resources-card">
+      <div class="modal-header">
+        <h3 id="modal-resources-title">Actualizar recursos</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-resources" aria-label="Cerrar">✕</button>
+      </div>
+
+      <input type="hidden" id="res-account-id" />
+
+      <div class="res-mode-tabs" role="tablist">
+        <button type="button" class="res-mode-tab active" data-res-tab="manual">✎ Carga manual</button>
+        <button type="button" class="res-mode-tab" data-res-tab="camera">📷 Escanear con cámara</button>
+      </div>
+
+      <!-- PANEL CÁMARA (OCR EN NAVEGADOR POR ÍCONOS DE HUD) -->
+      <div id="res-camera-panel" class="res-camera-panel hidden">
+        <p class="small muted" style="margin:0;">
+          Apuntá a la barra superior de la pantalla de Gachapón o Tienda de Genshin. El reconocimiento corre
+          <strong>100% en tu dispositivo</strong> y detecta Protogemas, Cristales Génesis y Deseos según sus íconos.
+        </p>
+
+        <div class="camera-actions-row">
+          <label class="btn btn-primary camera-file-btn">
+            📷 Abrir cámara
+            <input id="res-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
+          </label>
+          <label class="btn btn-secondary camera-file-btn">
+            🖼 Elegir foto
+            <input id="res-gallery-input" type="file" accept="image/*" class="hidden" />
+          </label>
+        </div>
+
+        <div id="res-camera-preview-wrap" class="camera-preview-wrap hidden">
+          <canvas id="res-camera-canvas" class="camera-canvas"></canvas>
+        </div>
+
+        <p id="res-ocr-status" class="small muted hidden" style="margin:0;"></p>
+        <div id="res-ocr-chips" class="ocr-chips hidden"></div>
+      </div>
+
+      <!-- CAMPOS EDITABLES (SIEMPRE VISIBLES PARA VERIFICAR / GUARDAR) -->
+      <div class="form-grid">
+        <label class="field">
+          <span>✦ Protogemas</span>
+          <input id="res-primos" type="number" inputmode="numeric" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>❖ Cristales Génesis</span>
+          <input id="res-genesis" type="number" inputmode="numeric" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>❂ Destinos Entrelazados</span>
+          <input id="res-intertwined" type="number" inputmode="numeric" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>❄ Encuentros Destinados</span>
+          <input id="res-acquaint" type="number" inputmode="numeric" min="0" value="0" />
+        </label>
+      </div>
+
+      <div class="quick-delta-row">
+        <button type="button" class="pill" data-delta-primos="60">+60 protos</button>
+        <button type="button" class="pill" data-delta-primos="90">+90 Bendición</button>
+        <button type="button" class="pill" data-delta-primos="150">+150 diario</button>
+        <button type="button" class="pill" data-delta-fates="-1">-1 deseo</button>
+        <button type="button" class="pill" data-delta-fates="-10">-10 deseos</button>
+      </div>
+
+      <div class="res-total-preview">
+        <div>
+          <div class="small muted">Deseos promocionales equivalentes</div>
+          <div id="res-total-wishes" class="wishes-big">0</div>
+        </div>
+        <div class="target-chip">
+          <div class="small muted">Resto hacia el próximo deseo</div>
+          <strong id="res-remainder">0 / 160</strong>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div></div>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-resources">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar recursos</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
 
   <!-- MODAL: CREAR / EDITAR CUENTA -->
   <dialog id="modal-account" class="modal">
@@ -339,8 +407,8 @@
         <input id="acc-note" placeholder="Ej: Activa / En hiatus / etc." />
       </label>
 
-      <h4 class="form-section-title">Recursos en mano (carga manual)</h4>
-      <div class="form-grid form-grid-4">
+      <h4 class="form-section-title">Recursos en mano</h4>
+      <div class="form-grid form-grid-5">
         <label class="field">
           <span>Deseos totales</span>
           <input id="acc-wishes" type="number" min="0" value="0" />
@@ -348,6 +416,10 @@
         <label class="field">
           <span>Protogemas</span>
           <input id="acc-primos" type="number" min="0" value="0" />
+        </label>
+        <label class="field">
+          <span>Crist. Génesis</span>
+          <input id="acc-genesis" type="number" min="0" value="0" />
         </label>
         <label class="field">
           <span>D. Entrelazados</span>
@@ -454,7 +526,7 @@
         <button type="button" class="btn-icon" data-close-modal="modal-hoyolab">✕</button>
       </div>
       <p class="muted small">
-        Solo lectura bajo demanda (<code>character/list</code>, <code>dailyNote</code>, <code>index</code>).
+        Solo lectura bajo demanda (<code>character/list</code>, <code>dailyNote</code>, <code>index</code>, Diario).
         Las cookies se guardan en una tabla aislada con RLS y nunca se muestran de vuelta en el navegador.
       </p>
 
@@ -469,8 +541,8 @@
         <input id="hoyo-ltoken" type="password" required placeholder="v2_..." autocomplete="off" />
       </label>
       <label class="field">
-        <span>cookie_token_v2 (opcional)</span>
-        <input id="hoyo-cookie-token" type="password" placeholder="Opcional" autocomplete="off" />
+        <span>cookie_token_v2 (necesaria para Diario del Viajero)</span>
+        <input id="hoyo-cookie-token" type="password" placeholder="Opcional / Para Diario" autocomplete="off" />
       </label>
 
       <div class="modal-footer">
@@ -594,6 +666,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>
