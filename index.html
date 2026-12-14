@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=12" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -194,9 +194,6 @@
               Matriz comparativa multi-cuenta. Tocá un personaje para ver su build o una celda para editar constelación.
             </p>
           </div>
-          <div class="section-actions">
-            <button id="btn-new-character" class="btn btn-secondary">+ Personaje manual</button>
-          </div>
         </div>
 
         <div class="roster-toolbar">
@@ -219,15 +216,6 @@
           </div>
 
           <div class="roster-toolbar-right">
-            <select id="roster-account-filter" class="input-sm" aria-label="Filtrar por cuenta">
-              <option value="all">Todas las cuentas</option>
-            </select>
-            <select id="roster-owned-filter" class="input-sm" aria-label="Filtrar por estado">
-              <option value="all">Todos los estados</option>
-              <option value="owned">Solo obtenidos</option>
-              <option value="missing">Sin obtener</option>
-              <option value="c6">Solo C6</option>
-            </select>
             <label class="checkbox-inline">
               <input id="roster-show-all" type="checkbox" checked />
               <span>Ver todos los personajes</span>
@@ -239,7 +227,6 @@
           </div>
         </div>
 
-        <div id="roster-sync-bar" class="sync-bar"></div>
         <div id="roster-matrix-wrap" class="matrix-wrap"></div>
       </section>
     </main>
@@ -525,48 +512,6 @@
     </form>
   </dialog>
 
-  <!-- MODAL: AGREGAR PERSONAJE MANUAL -->
-  <dialog id="modal-character" class="modal">
-    <form id="form-character" method="dialog" class="modal-card modal-sm">
-      <div class="modal-header">
-        <h3>Agregar personaje manual</h3>
-        <button type="button" class="btn-icon" data-close-modal="modal-character">✕</button>
-      </div>
-      <label class="field">
-        <span>Nombre *</span>
-        <input id="char-name" required placeholder="Ej: Furina" />
-      </label>
-      <div class="form-grid">
-        <label class="field">
-          <span>Elemento *</span>
-          <select id="char-element" required>
-            <option value="Pyro">Pyro</option>
-            <option value="Hydro">Hydro</option>
-            <option value="Anemo">Anemo</option>
-            <option value="Electro">Electro</option>
-            <option value="Dendro">Dendro</option>
-            <option value="Cryo">Cryo</option>
-            <option value="Geo">Geo</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Rareza</span>
-          <select id="char-rarity">
-            <option value="5">5★</option>
-            <option value="4">4★</option>
-          </select>
-        </label>
-      </div>
-      <div class="modal-footer">
-        <div></div>
-        <div class="modal-footer-right">
-          <button type="button" class="btn btn-ghost" data-close-modal="modal-character">Cancelar</button>
-          <button type="submit" class="btn btn-primary">Agregar</button>
-        </div>
-      </div>
-    </form>
-  </dialog>
-
   <!-- MODAL: DETALLE DE PERSONAJE ESTILO HOYOLAB -->
   <dialog id="modal-char-detail" class="modal modal-wide">
     <div id="char-detail-card" class="modal-card char-detail-card">
@@ -667,6 +612,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=17"></script>
+  <script type="module" src="./app.js?v=18"></script>
 </body>
 </html>

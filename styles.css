@@ -2193,3 +2193,44 @@ body.has-wallpaper .diary-kpi-box {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ========================================================================== */
+/* LEGIBILIDAD GARANTIZADA SOBRE CUALQUIER FONDO DE PANTALLA                  */
+/* ========================================================================== */
+body.has-wallpaper {
+  --muted: #c2cce3;
+}
+
+body.has-wallpaper .section-header,
+body.has-wallpaper .roster-toolbar,
+body.has-wallpaper .history-toolbar {
+  background: rgba(13, 17, 27, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+body.has-wallpaper .pill {
+  background: rgba(13, 17, 27, 0.88);
+  color: #dbe3f5;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+body.has-wallpaper .pill.active {
+  background: rgba(28, 24, 16, 0.92);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+body.has-wallpaper .checkbox-inline {
+  color: #e6ecf8;
+}
+
+body.has-wallpaper .empty-state {
+  background: rgba(13, 17, 27, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #d6dff2;
+}

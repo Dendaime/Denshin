@@ -749,32 +749,10 @@ async function syncAccountWithHoyolab(accountId, btnEl, mode = 'roster') {
 }
 
 // ============================================================================
-// ROSTER DE PERSONAJES Y CONSTELACIONES MULTI-CUENTA
+// PERSONAJES Y CONSTELACIONES MULTI-CUENTA
 // ============================================================================
 function renderRosterModule() {
-  const selectEl = $('roster-account-filter');
-  const prevVal = state.filters.rosterAccount;
-  selectEl.innerHTML =
-    `<option value="all">Todas las cuentas</option>` +
-    state.accounts.map((a) => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
-  selectEl.value = state.accounts.some((a) => a.id === prevVal) ? prevVal : 'all';
-
-  const syncableAccounts = state.accounts.filter(
-    (a) => a.uid && state.syncStatusMap.get(a.id)?.has_hoyolab_credentials
-  );
-  $('roster-sync-bar').innerHTML = syncableAccounts.length
-    ? syncableAccounts
-        .map(
-          (a) =>
-            `<button class="btn btn-secondary btn-sm" data-sync-hoyolab="${a.id}">↻ Sincronizar ${escapeHtml(a.name)}</button>`
-        )
-        .join('')
-    : `<span class="small muted">Para sincronizar desde HoYoLAB, configurá UID y cookies en una cuenta desde Cuentas y Pity.</span>`;
-
-  const visibleAccounts =
-    state.filters.rosterAccount === 'all'
-      ? state.accounts
-      : state.accounts.filter((a) => a.id === state.filters.rosterAccount);
+  const visibleAccounts = state.accounts;
 
   const search = state.filters.rosterSearch.trim().toLowerCase();
   const filteredChars = state.characters.filter((ch) => {
@@ -786,18 +764,11 @@ function renderRosterModule() {
       (a) => state.accountCharacters.get(`${a.id}:${ch.id}`)?.owned
     );
     if (!state.filters.showAllCharacters && !ownedAnywhere) return false;
-
-    if (state.filters.rosterOwned !== 'all' && visibleAccounts.length > 0) {
-      const cells = visibleAccounts.map((a) => state.accountCharacters.get(`${a.id}:${ch.id}`));
-      if (state.filters.rosterOwned === 'owned' && !cells.some((c) => c?.owned)) return false;
-      if (state.filters.rosterOwned === 'missing' && !cells.some((c) => !c?.owned)) return false;
-      if (state.filters.rosterOwned === 'c6' && !cells.some((c) => c?.owned && c.constellation === 6)) return false;
-    }
     return true;
   });
 
   if (state.accounts.length === 0) {
-    $('roster-matrix-wrap').innerHTML = `<div class="empty-state">Creá al menos una cuenta en Cuentas y Pity para ver la matriz.</div>`;
+    $('roster-matrix-wrap').innerHTML = `<div class="empty-state">Creá al menos una cuenta en General para ver la matriz.</div>`;
     return;
   }
 
@@ -924,11 +895,6 @@ $('roster-matrix-wrap').addEventListener('click', async (e) => {
   renderRosterModule();
 });
 
-$('roster-sync-bar').addEventListener('click', (e) => {
-  const syncBtn = e.target.closest('[data-sync-hoyolab]');
-  if (syncBtn) syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn, 'roster');
-});
-
 $('roster-search').addEventListener('input', (e) => {
   state.filters.rosterSearch = e.target.value;
   renderRosterModule();
@@ -942,16 +908,6 @@ $('element-filters').addEventListener('click', (e) => {
   renderRosterModule();
 });
 
-$('roster-account-filter').addEventListener('change', (e) => {
-  state.filters.rosterAccount = e.target.value;
-  renderRosterModule();
-});
-
-$('roster-owned-filter').addEventListener('change', (e) => {
-  state.filters.rosterOwned = e.target.value;
-  renderRosterModule();
-});
-
 $('roster-show-all').addEventListener('change', (e) => {
   state.filters.showAllCharacters = e.target.checked;
   renderRosterModule();
@@ -960,25 +916,6 @@ $('roster-show-all').addEventListener('change', (e) => {
 $('roster-show-traveler').addEventListener('change', (e) => {
   state.filters.showTraveler = e.target.checked;
   renderRosterModule();
-});
-
-$('btn-new-character').addEventListener('click', () => {
-  $('char-name').value = '';
-  $('modal-character').showModal();
-});
-
-$('form-character').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const payload = {
-    name: $('char-name').value.trim(),
-    element: $('char-element').value,
-    rarity: parseOptionalInt($('char-rarity').value)
-  };
-  const { error } = await supabase.from('characters').insert(payload);
-  if (error) return showToast(`Error agregando personaje: ${error.message}`);
-  $('modal-character').close();
-  showToast('Personaje agregado al catálogo');
-  await loadAllData();
 });
 
 document.querySelectorAll('[data-close-modal]').forEach((btn) => {
