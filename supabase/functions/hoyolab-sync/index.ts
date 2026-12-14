@@ -592,7 +592,7 @@ Deno.serve(async (req: Request) => {
 
     const characterRows = list.map((ch) => ({
       hoyolab_avatar_id: ch.id,
-      name: ch.name,
+      name: ch.id === 10000005 ? 'Viajero' : ch.id === 10000007 ? 'Viajera' : ch.name,
       element: normalizeElement(ch.element),
       rarity: ch.rarity >= 5 ? 5 : 4,
       is_traveler: TRAVELER_IDS.has(ch.id),
@@ -601,7 +601,7 @@ Deno.serve(async (req: Request) => {
 
     const { data: upsertedChars, error: charUpsertErr } = await supabase
       .from('characters')
-      .upsert(characterRows, { onConflict: 'hoyolab_avatar_id' })
+      .upsert(characterRows, { onConflict: 'name' })
       .select('id, hoyolab_avatar_id');
 
     if (charUpsertErr) {
