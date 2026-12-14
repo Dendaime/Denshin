@@ -1,4 +1,4 @@
-const CACHE_NAME = 'denshin-shell-v26';
+const CACHE_NAME = 'denshin-shell-v27';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,11 @@ const SHELL_ASSETS = [
   './app.js?v=25',
   './config.js',
   './manifest.webmanifest',
-  './icons/icon.svg'
+  './favicon.ico',
+  './apple-touch-icon.png',
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
