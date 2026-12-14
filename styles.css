@@ -2024,3 +2024,160 @@ textarea:focus {
   line-height: 1;
   color: var(--gold);
 }
+
+/* ========================================================================== */
+/* ÍCONOS OFICIALES HOYOWIKI Y FONDO DE PANTALLA HOYOLAB                      */
+/* ========================================================================== */
+.game-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.game-icon-lg {
+  width: 24px;
+  height: 24px;
+}
+
+.game-icon[src=""],
+.game-icon:not([src]) {
+  display: none;
+}
+
+.label-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.currency-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.resin-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-wallpaper-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+body.has-wallpaper .app-wallpaper-bg {
+  opacity: var(--wallpaper-opacity, 0.28);
+}
+
+.app-shell,
+.center-screen {
+  position: relative;
+  z-index: 1;
+}
+
+body.has-wallpaper .summary-card,
+body.has-wallpaper .account-card,
+body.has-wallpaper .dash-card,
+body.has-wallpaper .banner-stat-card,
+body.has-wallpaper .diary-card,
+body.has-wallpaper .matrix-wrap {
+  background: rgba(20, 26, 40, 0.80);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+body.has-wallpaper .resources-card-box,
+body.has-wallpaper .resin-box,
+body.has-wallpaper .pity-row,
+body.has-wallpaper .dash-mini-item,
+body.has-wallpaper .diary-kpi-box {
+  background: rgba(13, 17, 27, 0.72);
+}
+
+.wallpaper-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wallpaper-controls input[type="range"] {
+  padding: 0;
+  min-height: 28px;
+  accent-color: var(--gold);
+}
+
+.wallpaper-custom-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.wallpaper-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.wallpaper-item {
+  position: relative;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  padding: 0;
+  aspect-ratio: 16 / 10;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.wallpaper-item:hover {
+  border-color: rgba(230, 194, 120, 0.7);
+  transform: translateY(-1px);
+}
+
+.wallpaper-item.active {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(230, 194, 120, 0.25);
+}
+
+.wallpaper-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wallpaper-item-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 16px 8px 6px;
+  background: linear-gradient(transparent, rgba(7, 10, 16, 0.9));
+  color: var(--text);
+  font-size: 0.72rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .wallpaper-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

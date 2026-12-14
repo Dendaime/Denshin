@@ -23,6 +23,12 @@ const HOYOLAB_DIARY_URL =
   'https://sg-hk4e-api.hoyolab.com/event/ysledgeros/month_info';
 const HOYOWIKI_LIST_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_entry_page_list';
+const HOYOWIKI_SEARCH_URL =
+  'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/search';
+const HOYOLAB_COLLECTION_URL =
+  'https://bbs-api-os.hoyolab.com/community/post/wapi/getCollectionPostList';
+const HOYOLAB_SEARCH_URL =
+  'https://bbs-api-os.hoyolab.com/community/painter/wapi/search';
 const TRAVELER_IDS = new Set([10000005, 10000007]);
 
 function jsonResponse(body: unknown, status = 200) {
@@ -82,7 +88,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Falta el header Authorization.' }, 401);
     }
 
-    const { account_id, mode = 'roster', avatar_id, month = 0 } = await req.json();
+    const { account_id, mode = 'roster', avatar_id, month = 0, collection_id } = await req.json();
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -94,6 +100,125 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO ASSETS: Íconos oficiales desde HoYoWiki (público, sin cookies)
+    // ------------------------------------------------------------------------
+    if (mode === 'assets') {
+      const queries: Array<{ key: string; keyword: string }> = [
+        { key: 'intertwined_fate', keyword: 'Destino entrelazado' },
+        { key: 'acquaint_fate', keyword: 'Encuentro del destino' },
+        { key: 'primogem', keyword: 'Protogema' },
+        { key: 'genesis_crystal', keyword: 'Cristal génesis' },
+        { key: 'original_resin', keyword: 'Resina original' },
+        { key: 'mora', keyword: 'Mora' }
+      ];
+
+      const results = await Promise.all(
+        queries.map(async ({ key, keyword }) => {
+          try {
+            const res = await fetch(
+              `${HOYOWIKI_SEARCH_URL}?keyword=${encodeURIComponent(keyword)}`,
+              {
+                method: 'GET',
+                headers: {
+                  'x-rpc-language': 'es-es',
+                  'Referer': 'https://wiki.hoyolab.com/',
+                  'Origin': 'https://wiki.hoyolab.com'
+                }
+              }
+            );
+            const json = await res.json();
+            const list = json?.data?.list || [];
+            const exact =
+              list.find(
+                (item: { name?: string }) =>
+                  String(item.name || '').trim().toLowerCase() === keyword.toLowerCase()
+              ) || list[0];
+            return [key, exact?.icon_url || null] as const;
+          } catch {
+            return [key, null] as const;
+          }
+        })
+      );
+
+      const assets: Record<string, string> = {};
+      for (const [k, url] of results) {
+        if (url) assets[k] = url;
+      }
+
+      return jsonResponse({ ok: true, mode: 'assets', assets });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO WALLPAPERS: Fondos de pantalla oficiales desde HoYoLAB (público)
+    // ------------------------------------------------------------------------
+    if (mode === 'wallpapers') {
+      const headers = {
+        'x-rpc-language': 'es-es',
+        'Referer': 'https://www.hoyolab.com/',
+        'Origin': 'https://www.hoyolab.com',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+      };
+
+      const wallpapers: Array<{ url: string; title: string; post_id: string }> = [];
+      const seenUrls = new Set<string>();
+
+      const extractFromPosts = (posts: Array<Record<string, unknown>>) => {
+        for (const entry of posts) {
+          const post = (entry.post || entry) as {
+            post_id?: string;
+            subject?: string;
+            images?: string[];
+          };
+          const imageList = (entry.image_list || []) as Array<{ url?: string; width?: number; height?: number }>;
+          const title = String(post.subject || 'Fondo oficial de Genshin Impact');
+          const postId = String(post.post_id || '');
+
+          const urls = [
+            ...imageList.map((img) => img.url).filter(Boolean),
+            ...(post.images || [])
+          ] as string[];
+
+          for (const url of urls) {
+            if (!url || seenUrls.has(url)) continue;
+            seenUrls.add(url);
+            wallpapers.push({ url, title, post_id: postId });
+          }
+        }
+      };
+
+      if (collection_id) {
+        const colRes = await fetch(
+          `${HOYOLAB_COLLECTION_URL}?collection_id=${encodeURIComponent(String(collection_id))}&size=20&order_type=1`,
+          { method: 'GET', headers }
+        );
+        const colJson = await colRes.json();
+        if (colJson?.retcode === 0 && Array.isArray(colJson?.data?.posts)) {
+          extractFromPosts(colJson.data.posts);
+        }
+      } else {
+        const searchRes = await fetch(
+          `${HOYOLAB_SEARCH_URL}?keyword=${encodeURIComponent('Fondos de pantalla')}&game_id=2&size=25`,
+          { method: 'GET', headers }
+        );
+        const searchJson = await searchRes.json();
+        const posts = searchJson?.data?.posts || [];
+        // Priorizar publicaciones oficiales de Genshin Impact
+        const officialPosts = posts.filter((p: { user?: { certification?: { type?: number }; nickname?: string } }) =>
+          p?.user?.certification?.type === 1 ||
+          /GI Oficial|Genshin Impact/i.test(p?.user?.nickname || '')
+        );
+        extractFromPosts(officialPosts.length > 0 ? officialPosts : posts);
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'wallpapers',
+        wallpapers: wallpapers.slice(0, 60)
+      });
     }
 
     // ------------------------------------------------------------------------

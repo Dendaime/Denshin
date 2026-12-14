@@ -236,6 +236,7 @@ async function loadAllData() {
     renderDiaryModule();
   }
   maybeAutoSyncCatalog();
+  maybeAutoSyncAssets();
 }
 
 const CATALOG_SYNC_KEY = 'denshin_hoyowiki_catalog_sync_ts';
@@ -414,7 +415,7 @@ function renderUnifiedAccountCard(acc) {
           <h3 class="account-title">${escapeHtml(acc.name)}</h3>
           <div class="account-meta">
             ${stats?.role_level ? `AR ${stats.role_level} · ` : ''}${acc.uid ? `UID ${escapeHtml(acc.uid)}` : 'Sin UID'}
-            ${stats ? ` · 📅 ${stats.active_day_number ?? '—'}d · 🏆 ${stats.achievement_number ?? '—'}` : ''}
+            ${stats ? ` · ${stats.active_day_number ?? '—'} días · ${stats.achievement_number ?? '—'} logros` : ''}
           </div>
         </div>
         <span class="badge badge-${escapeHtml(acc.status)}">
@@ -422,7 +423,7 @@ function renderUnifiedAccountCard(acc) {
         </span>
       </div>
 
-      <!-- RECURSOS EN MANO + BOTÓN DESTINO ENTRELAZADO (+) -->
+      <!-- RECURSOS EN MANO + BOTÓN DESTINO ENTRELAZADO OFICIAL (+) -->
       <div class="resources-card-box">
         <div class="resources-card-top">
           <div>
@@ -436,18 +437,7 @@ function renderUnifiedAccountCard(acc) {
                 title="Actualizar protogemas, cristales génesis y deseos"
                 aria-label="Actualizar recursos"
               >
-                <svg class="fate-icon-svg" viewBox="0 0 32 32" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="fateGrad-${acc.id}" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stop-color="#f6a6d8"/>
-                      <stop offset="50%" stop-color="#c995f8"/>
-                      <stop offset="100%" stop-color="#69d2ff"/>
-                    </linearGradient>
-                  </defs>
-                  <circle cx="16" cy="16" r="13" fill="url(#fateGrad-${acc.id})" opacity="0.28"/>
-                  <path d="M16 3 L19.4 12.6 L29 16 L19.4 19.4 L16 29 L12.6 19.4 L3 16 L12.6 12.6 Z" fill="url(#fateGrad-${acc.id})"/>
-                  <circle cx="16" cy="16" r="3.4" fill="#fff8ff"/>
-                </svg>
+                ${renderAssetIcon('intertwined_fate', 'game-icon-lg')}
                 <span class="fate-plus-sign">+</span>
               </button>
             </div>
@@ -459,10 +449,10 @@ function renderUnifiedAccountCard(acc) {
         </div>
 
         <div class="currency-chips">
-          <span class="currency-chip">✦ Protos: <strong>${(acc.primogems ?? 0).toLocaleString('es-AR')}</strong></span>
-          <span class="currency-chip">❖ Génesis: <strong>${(acc.genesis_crystals ?? 0).toLocaleString('es-AR')}</strong></span>
-          <span class="currency-chip">❂ Entrelaz.: <strong>${acc.intertwined_fates ?? 0}</strong></span>
-          <span class="currency-chip">❄ Destin.: <strong>${acc.acquaint_fates ?? 0}</strong></span>
+          <span class="currency-chip">${renderAssetIcon('primogem')}Protos: <strong>${(acc.primogems ?? 0).toLocaleString('es-AR')}</strong></span>
+          <span class="currency-chip">${renderAssetIcon('genesis_crystal')}Génesis: <strong>${(acc.genesis_crystals ?? 0).toLocaleString('es-AR')}</strong></span>
+          <span class="currency-chip">${renderAssetIcon('intertwined_fate')}Entrelaz.: <strong>${acc.intertwined_fates ?? 0}</strong></span>
+          <span class="currency-chip">${renderAssetIcon('acquaint_fate')}Destin.: <strong>${acc.acquaint_fates ?? 0}</strong></span>
         </div>
       </div>
 
@@ -472,7 +462,7 @@ function renderUnifiedAccountCard(acc) {
           ? `
         <div class="resin-box">
           <div class="resin-top">
-            <span class="resin-label">☽ Resina original</span>
+            <span class="resin-label">${renderAssetIcon('original_resin')}Resina original</span>
             <strong class="resin-value ${resinHigh ? 'resin-warn' : ''}">${liveResin.current} / ${liveResin.max}</strong>
           </div>
           <div class="pity-bar">
@@ -2093,3 +2083,204 @@ $('form-resources').addEventListener('submit', async (e) => {
   showToast(`Recursos guardados · ${wishes_available} deseos equivalentes`);
   await loadAllData();
 });
+
+// ============================================================================
+// ASSETS OFICIALES DESDE HOYOWIKI (SIN EMOJIS NI ÍCONOS INVENTADOS)
+// ============================================================================
+const ASSETS_CACHE_KEY = 'denshin_hoyowiki_assets_v1';
+const ASSETS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 días
+let officialAssets = {};
+let assetsSyncRunning = false;
+
+try {
+  const cached = JSON.parse(localStorage.getItem(ASSETS_CACHE_KEY) || '{}');
+  if (cached?.assets) officialAssets = cached.assets;
+} catch {
+  officialAssets = {};
+}
+
+function renderAssetIcon(key, extraClass = '') {
+  const url = officialAssets[key];
+  if (!url) return '';
+  return `<img class="game-icon ${extraClass}" src="${escapeHtml(url)}" alt="" loading="lazy" />`;
+}
+
+function hydrateStaticAssetIcons() {
+  document.querySelectorAll('[data-asset-icon]').forEach((img) => {
+    const url = officialAssets[img.dataset.assetIcon];
+    if (url) img.src = url;
+  });
+}
+
+async function maybeAutoSyncAssets() {
+  hydrateStaticAssetIcons();
+  if (assetsSyncRunning) return;
+
+  let lastTs = 0;
+  try {
+    lastTs = Number(JSON.parse(localStorage.getItem(ASSETS_CACHE_KEY) || '{}')?.ts || 0);
+  } catch {
+    lastTs = 0;
+  }
+
+  const hasCoreIcons =
+    officialAssets.intertwined_fate &&
+    officialAssets.primogem &&
+    officialAssets.genesis_crystal &&
+    officialAssets.original_resin;
+
+  if (hasCoreIcons && Date.now() - lastTs < ASSETS_TTL_MS) return;
+
+  assetsSyncRunning = true;
+  try {
+    const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+      body: { mode: 'assets' }
+    });
+    if (!error && data?.ok && data.assets) {
+      officialAssets = { ...officialAssets, ...data.assets };
+      localStorage.setItem(
+        ASSETS_CACHE_KEY,
+        JSON.stringify({ ts: Date.now(), assets: officialAssets })
+      );
+      hydrateStaticAssetIcons();
+      renderGeneralModule();
+    }
+  } catch {
+    // Silencioso si HoYoWiki no responde temporalmente
+  } finally {
+    assetsSyncRunning = false;
+  }
+}
+
+hydrateStaticAssetIcons();
+
+// ============================================================================
+// FONDO DE PANTALLA OFICIAL (HOYOLAB · FONDOS DE PANTALLA)
+// ============================================================================
+const WALLPAPER_STORAGE_KEY = 'denshin_wallpaper_pref_v1';
+let wallpaperListCache = null;
+
+function getWallpaperPref() {
+  try {
+    return JSON.parse(localStorage.getItem(WALLPAPER_STORAGE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function applyWallpaperPref(pref) {
+  const bgEl = $('app-wallpaper-bg');
+  const opacityPct = Math.max(10, Math.min(75, Number(pref.opacity ?? 28)));
+  document.documentElement.style.setProperty('--wallpaper-opacity', String(opacityPct / 100));
+
+  if (pref.url) {
+    bgEl.style.backgroundImage = `url("${pref.url.replace(/"/g, '\\"')}")`;
+    document.body.classList.add('has-wallpaper');
+  } else {
+    bgEl.style.backgroundImage = '';
+    document.body.classList.remove('has-wallpaper');
+  }
+
+  if ($('wp-opacity-range')) $('wp-opacity-range').value = String(opacityPct);
+  if ($('wp-opacity-label')) $('wp-opacity-label').textContent = `${opacityPct}%`;
+}
+
+function saveWallpaperPref(patch) {
+  const next = { ...getWallpaperPref(), ...patch };
+  localStorage.setItem(WALLPAPER_STORAGE_KEY, JSON.stringify(next));
+  applyWallpaperPref(next);
+}
+
+function renderWallpaperGrid(items) {
+  const grid = $('wallpaper-grid');
+  const currentUrl = getWallpaperPref().url || '';
+
+  if (!items || items.length === 0) {
+    grid.innerHTML = `
+      <div class="empty-state" style="grid-column: 1 / -1;">
+        No se encontraron fondos automáticamente. Podés pegar arriba el enlace de la colección de HoYoLAB (<code>hoyolab.com/collection/...</code>) o cualquier imagen oficial.
+      </div>
+    `;
+    return;
+  }
+
+  grid.innerHTML = items
+    .map(
+      (w) => `
+      <button
+        type="button"
+        class="wallpaper-item ${w.url === currentUrl ? 'active' : ''}"
+        data-select-wallpaper="${escapeHtml(w.url)}"
+        title="${escapeHtml(w.title)}"
+      >
+        <img src="${escapeHtml(w.url)}" alt="${escapeHtml(w.title)}" loading="lazy" />
+        <span class="wallpaper-item-title">${escapeHtml(w.title)}</span>
+      </button>
+    `
+    )
+    .join('');
+}
+
+async function loadWallpapersFromHoyolab(collectionId = null) {
+  const grid = $('wallpaper-grid');
+  grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Cargando fondos oficiales de HoYoLAB...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'wallpapers', collection_id: collectionId || undefined }
+  });
+
+  if (error || !data?.ok) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se pudieron cargar los fondos desde HoYoLAB.</div>`;
+    return;
+  }
+
+  wallpaperListCache = data.wallpapers || [];
+  renderWallpaperGrid(wallpaperListCache);
+}
+
+$('btn-wallpaper').addEventListener('click', () => {
+  applyWallpaperPref(getWallpaperPref());
+  $('modal-wallpaper').showModal();
+  if (wallpaperListCache) {
+    renderWallpaperGrid(wallpaperListCache);
+  } else {
+    loadWallpapersFromHoyolab(null);
+  }
+});
+
+$('wp-opacity-range').addEventListener('input', (e) => {
+  saveWallpaperPref({ opacity: Number(e.target.value) });
+});
+
+$('btn-wp-clear').addEventListener('click', () => {
+  saveWallpaperPref({ url: '' });
+  if (wallpaperListCache) renderWallpaperGrid(wallpaperListCache);
+  showToast('Fondo quitado');
+});
+
+$('btn-wp-load-custom').addEventListener('click', () => {
+  const raw = $('wp-custom-input').value.trim();
+  if (!raw) return;
+
+  // Si es una URL de colección de HoYoLAB (ej. https://www.hoyolab.com/collection/12345)
+  const colMatch = raw.match(/collection\/(\d+)/i);
+  if (colMatch) {
+    loadWallpapersFromHoyolab(colMatch[1]);
+    return;
+  }
+
+  // Si es una URL directa de imagen
+  saveWallpaperPref({ url: raw });
+  showToast('Fondo aplicado');
+});
+
+$('wallpaper-grid').addEventListener('click', (e) => {
+  const item = e.target.closest('[data-select-wallpaper]');
+  if (!item) return;
+  saveWallpaperPref({ url: item.dataset.selectWallpaper });
+  renderWallpaperGrid(wallpaperListCache || []);
+  showToast('Fondo de pantalla aplicado');
+});
+
+// Aplicar fondo guardado al iniciar la app
+applyWallpaperPref(getWallpaperPref());

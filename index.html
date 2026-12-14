@@ -11,9 +11,10 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="./styles.css?v=10" />
 </head>
 <body>
+  <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
   <section id="config-warning" class="center-screen hidden">
     <div class="auth-card">
@@ -65,6 +66,7 @@
       </div>
       <div class="topbar-right">
         <span id="user-email-badge" class="user-badge"></span>
+        <button id="btn-wallpaper" class="btn btn-ghost btn-sm">Fondo</button>
         <button id="btn-logout" class="btn btn-ghost btn-sm">Salir</button>
       </div>
     </header>
@@ -275,19 +277,19 @@
 
       <div class="form-grid">
         <label class="field">
-          <span>✦ Protogemas</span>
+          <span class="label-with-icon"><img class="game-icon" data-asset-icon="primogem" alt="" />Protogemas</span>
           <input id="res-primos" type="number" inputmode="numeric" min="0" value="0" />
         </label>
         <label class="field">
-          <span>❖ Cristales Génesis</span>
+          <span class="label-with-icon"><img class="game-icon" data-asset-icon="genesis_crystal" alt="" />Cristales Génesis</span>
           <input id="res-genesis" type="number" inputmode="numeric" min="0" value="0" />
         </label>
         <label class="field">
-          <span>❂ Destinos Entrelazados</span>
+          <span class="label-with-icon"><img class="game-icon" data-asset-icon="intertwined_fate" alt="" />Destinos Entrelazados</span>
           <input id="res-intertwined" type="number" inputmode="numeric" min="0" value="0" />
         </label>
         <label class="field">
-          <span>❄ Encuentros Destinados</span>
+          <span class="label-with-icon"><img class="game-icon" data-asset-icon="acquaint_fate" alt="" />Encuentros Destinados</span>
           <input id="res-acquaint" type="number" inputmode="numeric" min="0" value="0" />
         </label>
       </div>
@@ -631,9 +633,40 @@
     </form>
   </dialog>
 
+  <!-- MODAL: FONDO DE PANTALLA OFICIAL (HOYOLAB) -->
+  <dialog id="modal-wallpaper" class="modal modal-wide">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Fondo de pantalla (HoYoLAB)</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-wallpaper" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="wallpaper-controls">
+        <label class="field" style="flex:1;">
+          <span>Transparencia del fondo (<strong id="wp-opacity-label">28%</strong>)</span>
+          <input id="wp-opacity-range" type="range" min="10" max="75" value="28" />
+        </label>
+        <button type="button" id="btn-wp-clear" class="btn btn-ghost btn-sm">Quitar fondo</button>
+      </div>
+
+      <div class="wallpaper-custom-row">
+        <input
+          id="wp-custom-input"
+          type="url"
+          class="input-sm"
+          style="flex:1;"
+          placeholder="Opcional: pegá URL de colección de HoYoLAB (collection/...) o URL de imagen"
+        />
+        <button type="button" id="btn-wp-load-custom" class="btn btn-secondary btn-sm">Cargar</button>
+      </div>
+
+      <div id="wallpaper-grid" class="wallpaper-grid"></div>
+    </div>
+  </dialog>
+
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </body>
 </html>
