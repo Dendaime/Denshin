@@ -4,13 +4,69 @@
       <stop offset="0%" stop-color="#171d2e"/>
       <stop offset="100%" stop-color="#0b0e17"/>
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+    <radialGradient id="glow" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#f7df9c" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#c99a45" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0b0e17" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="coreLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff8df"/>
+      <stop offset="100%" stop-color="#f2d282"/>
+    </linearGradient>
+    <linearGradient id="coreMid" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#f7df9c"/>
       <stop offset="100%" stop-color="#c99a45"/>
     </linearGradient>
+    <linearGradient id="coreDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#cfa04c"/>
+      <stop offset="100%" stop-color="#8f6422"/>
+    </linearGradient>
   </defs>
+
+  <!-- Fondo oscuro de Denshin -->
   <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="176" fill="none" stroke="url(#gold)" stroke-width="10" opacity="0.35"/>
-  <path d="M256 76 L296 216 L436 256 L296 296 L256 436 L216 296 L76 256 L216 216 Z" fill="url(#gold)"/>
-  <circle cx="256" cy="256" r="32" fill="#0d1018"/>
+  <circle cx="256" cy="256" r="215" fill="url(#glow)"/>
+
+  <!-- Protogema facetada (paleta dorada de Denshin) -->
+  <!-- Facetas exteriores superiores -->
+  <polygon points="256,54 188,188 256,144" fill="#fff1c7"/>
+  <polygon points="256,54 256,144 324,188" fill="#e6be6c"/>
+
+  <!-- Facetas exteriores izquierdas -->
+  <polygon points="54,256 144,256 188,188" fill="#f7df9c"/>
+  <polygon points="54,256 188,324 144,256" fill="#cfa04c"/>
+
+  <!-- Facetas exteriores derechas -->
+  <polygon points="458,256 324,188 368,256" fill="#d9ad58"/>
+  <polygon points="458,256 368,256 324,324" fill="#9c6e26"/>
+
+  <!-- Facetas exteriores inferiores -->
+  <polygon points="256,458 256,368 188,324" fill="#b88737"/>
+  <polygon points="256,458 324,324 256,368" fill="#82591c"/>
+
+  <!-- Biseles intermedios hacia el núcleo -->
+  <polygon points="256,144 188,188 214,214 256,184" fill="#fae5ad"/>
+  <polygon points="256,144 256,184 298,214 324,188" fill="#e2b966"/>
+  <polygon points="144,256 188,188 214,214 184,256" fill="#f3d487"/>
+  <polygon points="144,256 184,256 214,298 188,324" fill="#c79743"/>
+  <polygon points="368,256 324,188 298,214 328,256" fill="#d3a651"/>
+  <polygon points="368,256 328,256 298,298 324,324" fill="#a17229"/>
+  <polygon points="256,368 188,324 214,298 256,328" fill="#b58435"/>
+  <polygon points="256,368 256,328 298,298 324,324" fill="#8d6120"/>
+
+  <!-- Núcleo central brillante (4 facetas) -->
+  <polygon points="256,184 214,214 184,256 256,256" fill="url(#coreLight)"/>
+  <polygon points="256,184 256,256 328,256 298,214" fill="url(#coreMid)"/>
+  <polygon points="184,256 214,298 256,328 256,256" fill="url(#coreMid)"/>
+  <polygon points="256,256 256,328 298,298 328,256" fill="url(#coreDark)"/>
+
+  <!-- Contorno sutil de cristal -->
+  <polygon
+    points="256,54 324,188 458,256 324,324 256,458 188,324 54,256 188,188"
+    fill="none"
+    stroke="#fff4d2"
+    stroke-opacity="0.45"
+    stroke-width="4"
+    stroke-linejoin="round"
+  />
 </svg>

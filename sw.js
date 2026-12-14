@@ -1,4 +1,4 @@
-const CACHE_NAME = 'denshin-shell-v27';
+const CACHE_NAME = 'denshin-shell-v28';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -6,9 +6,9 @@ const SHELL_ASSETS = [
   './app.js?v=25',
   './config.js',
   './manifest.webmanifest',
-  './favicon.ico',
-  './apple-touch-icon.png',
-  './icons/icon.svg',
+  './favicon.ico?v=2',
+  './apple-touch-icon.png?v=2',
+  './icons/icon.svg?v=2',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
