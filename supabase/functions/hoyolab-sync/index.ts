@@ -29,6 +29,7 @@ const HOYOWIKI_ENTRY_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/entry_page';
 const HOYOWIKI_MENUS_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_menus';
+const LUNARIS_API_BASE = 'https://api.lunaris.moe/data';
 const HOYOLAB_COLLECTION_URL =
   'https://bbs-api-os.hoyolab.com/community/post/wapi/getCollectionPostList';
 const HOYOLAB_SEARCH_URL =
@@ -100,7 +101,10 @@ Deno.serve(async (req: Request) => {
       collection_id,
       keyword,
       menu_id,
-      entry_page_id
+      entry_page_id,
+      category,
+      item_id,
+      version
     } = await req.json();
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -113,6 +117,209 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO LUNARIS_SEARCH: Buscador api.lunaris.moe + puente automático ES->EN
+    // ------------------------------------------------------------------------
+    if (mode === 'lunaris_search') {
+      const resolveLunarisVersion = async (): Promise<string> => {
+        if (version) return String(version);
+        try {
+          const vRes = await fetch(`${LUNARIS_API_BASE}/version.json`);
+          if (vRes.ok) {
+            const vJson = await vRes.json();
+            if (typeof vJson === 'string' && vJson) return vJson;
+            if (vJson?.version) return String(vJson.version);
+            if (vJson?.latest) return String(vJson.latest);
+          }
+        } catch {
+          // fallback a 7.2.0
+        }
+        return '7.2.0';
+      };
+
+      const lunarisVersion = await resolveLunarisVersion();
+      const listFiles: Record<string, { file: string; cat: string; label: string }> = {
+        char: { file: 'charlist.json', cat: 'char', label: 'Character' },
+        weapon: { file: 'weaponlist.json', cat: 'weapon', label: 'Weapon' },
+        artifact: { file: 'artifactlist.json', cat: 'artifact', label: 'Artifact' },
+        monster: { file: 'monsterlist.json', cat: 'monster', label: 'Enemy' },
+        material: { file: 'materiallist.json', cat: 'material', label: 'Material' }
+      };
+
+      const normalizeList = (raw: unknown, cat: string, label: string) => {
+        const out: Array<{
+          id: string;
+          name: string;
+          icon_url: string;
+          category: string;
+          category_label: string;
+          element: string;
+          rarity: number | null;
+        }> = [];
+
+        const pushEntry = (idKey: string, val: Record<string, unknown>) => {
+          const name = String(val.enName || val.name || val.en || '').trim();
+          if (!name) return;
+          const iconRaw = String(val.icon || val.iconName || val.avatarIcon || '');
+          let icon_url = '';
+          if (iconRaw) {
+            if (/^https?:\/\//i.test(iconRaw)) {
+              icon_url = iconRaw;
+            } else {
+              const cleanIcon = iconRaw.replace(/^\/+/, '');
+              icon_url = cleanIcon.endsWith('.png') || cleanIcon.endsWith('.webp')
+                ? `${LUNARIS_API_BASE}/assets/${cleanIcon}`
+                : `${LUNARIS_API_BASE}/assets/${cleanIcon}.webp`;
+            }
+          }
+          const rawRarity = Number(val.qualityType || val.rank || val.rarity || 0);
+          out.push({
+            id: String(val.id || idKey),
+            name,
+            icon_url,
+            category: cat,
+            category_label: label,
+            element: String(val.element || val.vision || ''),
+            rarity: rawRarity >= 1 && rawRarity <= 5 ? rawRarity : null
+          });
+        };
+
+        if (Array.isArray(raw)) {
+          raw.forEach((v, idx) => {
+            if (v && typeof v === 'object') pushEntry(String(idx), v as Record<string, unknown>);
+          });
+        } else if (raw && typeof raw === 'object') {
+          for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+            if (v && typeof v === 'object') pushEntry(k, v as Record<string, unknown>);
+          }
+        }
+        return out;
+      };
+
+      const kw = String(keyword || '').trim();
+      const targetCats = kw
+        ? Object.values(listFiles)
+        : [listFiles[String(category || 'char')] || listFiles.char];
+
+      const fetchedLists = await Promise.all(
+        targetCats.map(async (cfg) => {
+          try {
+            const r = await fetch(`${LUNARIS_API_BASE}/${lunarisVersion}/${cfg.file}`);
+            if (!r.ok) return [];
+            const j = await r.json();
+            return normalizeList(j, cfg.cat, cfg.label);
+          } catch {
+            return [];
+          }
+        })
+      );
+
+      const allItems = fetchedLists.flat();
+
+      if (!kw) {
+        return jsonResponse({
+          ok: true,
+          mode: 'lunaris_search',
+          version: lunarisVersion,
+          items: allItems.slice(0, 60)
+        });
+      }
+
+      const norm = (s: string) =>
+        s
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+
+      const matchItems = (q: string) => {
+        const nq = norm(q);
+        return allItems.filter((it) => norm(it.name).includes(nq));
+      };
+
+      let matches = matchItems(kw);
+      let translatedTo: string | null = null;
+
+      // Puente automático ES -> EN vía HoYoWiki si no hubo coincidencia directa
+      if (matches.length === 0) {
+        try {
+          const esRes = await fetch(
+            `${HOYOWIKI_SEARCH_URL}?keyword=${encodeURIComponent(kw)}`,
+            {
+              method: 'GET',
+              headers: {
+                'x-rpc-language': 'es-es',
+                'Referer': 'https://wiki.hoyolab.com/',
+                'Origin': 'https://wiki.hoyolab.com'
+              }
+            }
+          );
+          const esJson = await esRes.json();
+          const topHit = esJson?.data?.list?.[0];
+          if (topHit?.entry_page_id) {
+            const enRes = await fetch(
+              `${HOYOWIKI_ENTRY_URL}?entry_page_id=${encodeURIComponent(String(topHit.entry_page_id))}`,
+              {
+                method: 'GET',
+                headers: {
+                  'x-rpc-language': 'en-us',
+                  'Referer': 'https://wiki.hoyolab.com/',
+                  'Origin': 'https://wiki.hoyolab.com'
+                }
+              }
+            );
+            const enJson = await enRes.json();
+            const enName = String(enJson?.data?.page?.name || '').trim();
+            if (enName) {
+              translatedTo = enName;
+              matches = matchItems(enName);
+            }
+          }
+        } catch {
+          // Si falla la traducción, devolver lista vacía limpiamente
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'lunaris_search',
+        version: lunarisVersion,
+        translated_from: translatedTo ? kw : null,
+        translated_to: translatedTo,
+        items: matches.slice(0, 60)
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO LUNARIS_ENTRY: Detalle completo desde api.lunaris.moe (público)
+    // ------------------------------------------------------------------------
+    if (mode === 'lunaris_entry') {
+      const cat = String(category || 'char');
+      const id = String(item_id || '').trim();
+      const ver = String(version || '7.2.0');
+      if (!id) {
+        return jsonResponse({ ok: false, error: 'Falta item_id para consultar Lunaris.' });
+      }
+
+      const res = await fetch(
+        `${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/en/${encodeURIComponent(cat)}/${encodeURIComponent(id)}.json`
+      );
+      if (!res.ok) {
+        return jsonResponse({
+          ok: false,
+          error: `Lunaris devolvió HTTP ${res.status} para ${cat}/${id}.`
+        });
+      }
+
+      const entry = await res.json();
+      return jsonResponse({
+        ok: true,
+        mode: 'lunaris_entry',
+        version: ver,
+        category: cat,
+        entry
+      });
     }
 
     // ------------------------------------------------------------------------

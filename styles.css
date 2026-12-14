@@ -2487,6 +2487,55 @@ body.has-wallpaper .wiki-article-card {
   margin-bottom: 0;
 }
 
+.wiki-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wiki-source-switch {
+  display: inline-flex;
+  background: rgba(13, 17, 27, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.wiki-source-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wiki-source-btn:hover {
+  color: var(--text);
+}
+
+.wiki-source-btn.active {
+  background: rgba(230, 194, 120, 0.18);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(230, 194, 120, 0.42);
+}
+
+.wiki-translation-banner {
+  background: rgba(230, 194, 120, 0.12);
+  border: 1px solid rgba(230, 194, 120, 0.35);
+  color: var(--gold);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
 @media (max-width: 768px) {
   .wiki-results-grid {
     grid-template-columns: 1fr;

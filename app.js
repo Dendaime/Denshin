@@ -2274,11 +2274,58 @@ $('wallpaper-grid').addEventListener('click', (e) => {
 applyWallpaperPref(getWallpaperPref());
 
 // ============================================================================
-// MÓDULO WIKI: BUSCADOR Y LECTOR INTEGRADO DE HOYOWIKI (SIN REDIRECCIÓN)
+// MÓDULO ENCICLOPEDIA: BUSCADOR Y LECTOR INTEGRADO (HOYOWIKI + LUNARIS)
 // ============================================================================
 let wikiInitialized = false;
+let wikiSource = 'hoyowiki'; // 'hoyowiki' | 'lunaris'
 let wikiActiveMenuId = '2';
+let lunarisActiveCat = 'char';
+let lunarisVersion = '7.2.0';
 const wikiEntryCache = new Map();
+const lunarisEntryCache = new Map();
+
+const LUNARIS_ASSETS_BASE = 'https://api.lunaris.moe/data/assets';
+
+async function extractEdgeError(error, data) {
+  if (data?.error) return String(data.error);
+  if (error?.context && typeof error.context.json === 'function') {
+    try {
+      const body = await error.context.json();
+      if (body?.error) return String(body.error);
+    } catch {
+      // ignorar
+    }
+  }
+  return error?.message || 'Error desconocido';
+}
+
+function resolveLunarisIconUrl(iconRaw) {
+  if (!iconRaw) return '';
+  const str = String(iconRaw).trim();
+  if (!str) return '';
+  if (/^https?:\/\//i.test(str)) return str;
+  const clean = str.replace(/^\/+/, '');
+  if (clean.endsWith('.png') || clean.endsWith('.webp')) {
+    return `${LUNARIS_ASSETS_BASE}/${clean}`;
+  }
+  return `${LUNARIS_ASSETS_BASE}/${clean}.webp`;
+}
+
+function formatLunarisRichText(raw) {
+  if (!raw) return '';
+  let text = String(raw);
+  // Convertir etiquetas <color=#RRGGBB(AA)>...</color> de Genshin a <span style="color:#RRGGBB">
+  text = text.replace(/<color=#([0-9a-fA-F]{6})[0-9a-fA-F]{0,2}>/gi, '<span style="color:#$1">');
+  text = text.replace(/<\/color>/gi, '</span>');
+  // Limpiar etiquetas de layout/link internas del juego
+  text = text.replace(/\{LAYOUT_PC#([^}]*)\}/g, '$1');
+  text = text.replace(/\{LAYOUT_[^#]+#[^}]*\}/g, '');
+  text = text.replace(/\{LINK#[^}]*\}/g, '');
+  text = text.replace(/\{\/LINK\}/g, '');
+  text = text.replace(/\\n/g, '\n');
+  text = text.replace(/\n/g, '<br>');
+  return sanitizeWikiHtml(text);
+}
 
 function sanitizeWikiHtml(rawHtml) {
   if (!rawHtml) return '';
@@ -2302,7 +2349,7 @@ function sanitizeWikiHtml(rawHtml) {
             continue;
           }
           if (name === 'style') {
-            // Conservar solo color de texto seguro de HoYoWiki
+            // Conservar solo color de texto seguro
             const colorMatch = attr.value.match(/color\s*:\s*(#[0-9a-fA-F]{3,8}|rgb\([^)]+\))/i);
             if (colorMatch) child.setAttribute('style', `color:${colorMatch[1]}`);
             else child.removeAttribute('style');
@@ -2331,10 +2378,60 @@ function extractFilterTags(filterValues) {
   return tags;
 }
 
-function renderWikiResults(items) {
+function updateWikiSourceUI() {
+  document.querySelectorAll('[data-wiki-source]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.wikiSource === wikiSource);
+  });
+
+  const input = $('wiki-search-input');
+  const meta = $('wiki-source-meta');
+  if (wikiSource === 'lunaris') {
+    input.placeholder =
+      'Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Skirk...)';
+    meta.textContent = `Lunaris v${lunarisVersion} · EN (traducción automática ES → EN)`;
+  } else {
+    input.placeholder =
+      'Buscar en HoYoWiki (ej: Furina, Lápida del Lobo, Cazador Fantasmal, Azhdaha...)';
+    meta.textContent = 'Base oficial de HoYoWiki en español';
+  }
+}
+
+function renderWikiResults(items, source = wikiSource) {
   const grid = $('wiki-results-grid');
   if (!items || items.length === 0) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron resultados en HoYoWiki.</div>`;
+    const label = source === 'lunaris' ? 'Lunaris' : 'HoYoWiki';
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron resultados en ${label}.</div>`;
+    return;
+  }
+
+  if (source === 'lunaris') {
+    grid.innerHTML = items
+      .map((it) => {
+        const subParts = [];
+        if (it.category_label) subParts.push(it.category_label);
+        if (it.element) subParts.push(it.element);
+        if (it.rarity) subParts.push(`${it.rarity}★`);
+        const subtitle = subParts.join(' · ');
+        return `
+          <button
+            type="button"
+            class="wiki-result-card"
+            data-lunaris-cat="${escapeHtml(it.category || lunarisActiveCat)}"
+            data-lunaris-id="${escapeHtml(it.id)}"
+          >
+            ${
+              it.icon_url
+                ? `<img class="wiki-result-icon" src="${escapeHtml(it.icon_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+                : ''
+            }
+            <div class="wiki-result-info">
+              <span class="wiki-result-name">${escapeHtml(it.name)}</span>
+              <span class="wiki-result-sub">${escapeHtml(subtitle)}</span>
+            </div>
+          </button>
+        `;
+      })
+      .join('');
     return;
   }
 
@@ -2346,7 +2443,7 @@ function renderWikiResults(items) {
         <button type="button" class="wiki-result-card" data-wiki-entry-id="${escapeHtml(it.entry_page_id)}">
           ${
             it.icon_url
-              ? `<img class="wiki-result-icon" src="${escapeHtml(it.icon_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+              ? `<img class="wiki-result-icon" src="${escapeHtml(it.icon_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
               : ''
           }
           <div class="wiki-result-info">
@@ -2359,27 +2456,69 @@ function renderWikiResults(items) {
     .join('');
 }
 
-async function runWikiSearch({ keyword = '', menu_id = wikiActiveMenuId } = {}) {
+async function runWikiSearch({
+  keyword = '',
+  menu_id = wikiActiveMenuId,
+  category = lunarisActiveCat
+} = {}) {
   $('wiki-entry-view').classList.add('hidden');
   $('wiki-browse-view').classList.remove('hidden');
 
+  const banner = $('wiki-translation-banner');
+  banner.classList.add('hidden');
+  banner.textContent = '';
+
   const grid = $('wiki-results-grid');
+  const kw = keyword.trim();
+
+  if (wikiSource === 'lunaris') {
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Consultando Lunaris...</div>`;
+
+    const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+      body: {
+        mode: 'lunaris_search',
+        keyword: kw || undefined,
+        category: kw ? undefined : category
+      }
+    });
+
+    if (error || !data?.ok) {
+      const msg = await extractEdgeError(error, data);
+      grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Error consultando Lunaris: ${escapeHtml(msg)}</div>`;
+      return;
+    }
+
+    if (data.version) {
+      lunarisVersion = String(data.version);
+      updateWikiSourceUI();
+    }
+
+    if (data.translated_to) {
+      banner.textContent = `Traducido vía HoYoWiki: "${data.translated_from}" → "${data.translated_to}"`;
+      banner.classList.remove('hidden');
+    }
+
+    renderWikiResults(data.items || [], 'lunaris');
+    return;
+  }
+
   grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Consultando HoYoWiki...</div>`;
 
   const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
     body: {
       mode: 'wiki_search',
-      keyword: keyword.trim() || undefined,
-      menu_id: keyword.trim() ? undefined : menu_id
+      keyword: kw || undefined,
+      menu_id: kw ? undefined : menu_id
     }
   });
 
   if (error || !data?.ok) {
-    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Error consultando HoYoWiki: ${escapeHtml(data?.error || error?.message || 'Error desconocido')}</div>`;
+    const msg = await extractEdgeError(error, data);
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Error consultando HoYoWiki: ${escapeHtml(msg)}</div>`;
     return;
   }
 
-  renderWikiResults(data.items || []);
+  renderWikiResults(data.items || [], 'hoyowiki');
 }
 
 function renderWikiComponent(comp) {
@@ -2420,7 +2559,7 @@ function renderWikiComponent(comp) {
         if (!title && !desc) return '';
         return `
           <div class="wiki-subcard">
-            ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : ''}
+            ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
             <div style="flex:1; min-width:0;">
               ${title ? `<div style="font-weight:700; margin-bottom:4px;">${escapeHtml(title)}</div>` : ''}
               ${desc ? `<div class="wiki-rich-text">${sanitizeWikiHtml(desc)}</div>` : ''}
@@ -2473,7 +2612,7 @@ function renderWikiEntryPage(page) {
       <div class="wiki-article-head">
         ${
           page.icon_url
-            ? `<img class="wiki-article-icon" src="${escapeHtml(page.icon_url)}" alt="" referrerpolicy="no-referrer" />`
+            ? `<img class="wiki-article-icon" src="${escapeHtml(page.icon_url)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
             : ''
         }
         <div class="wiki-article-title-wrap">
@@ -2484,6 +2623,292 @@ function renderWikiEntryPage(page) {
       </div>
 
       ${modulesHtml || '<div class="small muted">Esta entrada no tiene módulos adicionales disponibles.</div>'}
+    </article>
+  `;
+}
+
+function toArrayEntries(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.filter(Boolean);
+  if (typeof val === 'object') return Object.values(val).filter(Boolean);
+  return [];
+}
+
+function renderLunarisSubcards(list, prefixLabel = '') {
+  const items = toArrayEntries(list);
+  if (!items.length) return '';
+
+  const html = items
+    .map((item, idx) => {
+      if (typeof item === 'string') {
+        return `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(item)}</div></div>`;
+      }
+      if (!item || typeof item !== 'object') return '';
+      const rawTitle = item.name || item.title || item.enName || '';
+      const title = prefixLabel ? `${prefixLabel}${idx + 1}${rawTitle ? ` · ${rawTitle}` : ''}` : rawTitle;
+      const desc = item.desc || item.description || item.effect || item.detail || item.info || '';
+      const icon = resolveLunarisIconUrl(item.icon || item.iconName || item.iconUrl || '');
+      if (!title && !desc) return '';
+      return `
+        <div class="wiki-subcard">
+          ${
+            icon
+              ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+              : ''
+          }
+          <div style="flex:1; min-width:0;">
+            ${title ? `<div style="font-weight:700; margin-bottom:4px;">${escapeHtml(title)}</div>` : ''}
+            ${desc ? `<div class="wiki-rich-text">${formatLunarisRichText(desc)}</div>` : ''}
+          </div>
+        </div>
+      `;
+    })
+    .filter(Boolean)
+    .join('');
+
+  return html ? `<div class="wiki-item-list">${html}</div>` : '';
+}
+
+function renderLunarisEntry(entry, category) {
+  if (!entry || typeof entry !== 'object') {
+    $('wiki-entry-content').innerHTML = `<div class="empty-state">Entrada de Lunaris vacía.</div>`;
+    return;
+  }
+
+  const name = String(entry.enName || entry.name || entry.title || 'Sin nombre');
+  const iconUrl = resolveLunarisIconUrl(
+    entry.icon || entry.iconName || entry.avatarIcon || entry.gachaIcon || ''
+  );
+  const desc =
+    entry.desc ||
+    entry.description ||
+    entry.fetter?.detail ||
+    entry.info?.detail ||
+    entry.lore ||
+    '';
+
+  const rarityNum = Number(entry.qualityType || entry.rank || entry.rarity || 0);
+  const tags = [`Lunaris v${lunarisVersion}`];
+  if (rarityNum >= 1 && rarityNum <= 5) tags.push(`${rarityNum}★`);
+  if (entry.element || entry.vision) tags.push(String(entry.element || entry.vision));
+  if (entry.weapon || entry.weaponType) tags.push(String(entry.weapon || entry.weaponType));
+  if (entry.type || entry.materialType || entry.category) {
+    tags.push(String(entry.type || entry.materialType || entry.category));
+  }
+
+  const tagsHtml = tags
+    .map((t) => `<span class="badge badge-archived">${escapeHtml(t)}</span>`)
+    .join('');
+
+  const sections = [];
+
+  // 1. Datos generales / Stats base
+  const kvRows = [];
+  const addKv = (k, v) => {
+    if (v === undefined || v === null || v === '') return;
+    kvRows.push(`
+      <div class="wiki-kv-row">
+        <span class="wiki-kv-key">${escapeHtml(k)}</span>
+        <span class="wiki-kv-val">${escapeHtml(String(v))}</span>
+      </div>
+    `);
+  };
+
+  addKv('Título', entry.fetter?.title || entry.title || entry.subTitle);
+  addKv('Región / Afiliación', entry.fetter?.native || entry.region || entry.affiliation);
+  addKv('Constelación', entry.fetter?.constellation || entry.constellationName);
+  addKv('Elemento', entry.element || entry.vision);
+  addKv('Arma', entry.weapon || entry.weaponType);
+  addKv('Rareza', rarityNum >= 1 && rarityNum <= 5 ? `${rarityNum}★` : '');
+  addKv('HP Base', entry.baseHP ?? entry.hpBase);
+  addKv('ATQ Base', entry.baseATK ?? entry.attackBase ?? entry.atkBase);
+  addKv('DEF Base', entry.baseDEF ?? entry.defenseBase ?? entry.defBase);
+  addKv('Substat', entry.substat || entry.subStat || entry.specialized);
+
+  if (kvRows.length > 0) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Información general</h4>
+        <div class="wiki-kv-grid">${kvRows.join('')}</div>
+      </section>
+    `);
+  }
+
+  // 2. Habilidades / Talentos (Personajes)
+  const skillsHtml = renderLunarisSubcards(
+    entry.skills || entry.talents || entry.combat || entry.skillList
+  );
+  if (skillsHtml) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Talentos / Habilidades</h4>
+        ${skillsHtml}
+      </section>
+    `);
+  }
+
+  // 3. Pasivas
+  const passivesHtml = renderLunarisSubcards(
+    entry.passives || entry.passive || entry.inherent || entry.passiveList
+  );
+  if (passivesHtml) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Talentos pasivos</h4>
+        ${passivesHtml}
+      </section>
+    `);
+  }
+
+  // 4. Constelaciones
+  const constHtml = renderLunarisSubcards(
+    entry.constellations || entry.constellation || entry.constellationList,
+    'C'
+  );
+  if (constHtml) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Constelaciones</h4>
+        ${constHtml}
+      </section>
+    `);
+  }
+
+  // 5. Refinamientos / Pasiva de arma
+  const affixSrc = entry.affix || entry.refinements || entry.skillAffix || entry.weaponPassive;
+  if (affixSrc) {
+    const affixCards = [];
+    if (Array.isArray(affixSrc)) {
+      affixSrc.forEach((af, i) => {
+        if (typeof af === 'string') {
+          affixCards.push({ name: `R${i + 1}`, desc: af });
+        } else if (af && typeof af === 'object') {
+          affixCards.push({
+            name: af.name ? `${af.name} (R${i + 1})` : `R${i + 1}`,
+            desc: af.desc || af.description || af.effect || ''
+          });
+        }
+      });
+    } else if (typeof affixSrc === 'object') {
+      const afName = affixSrc.name || affixSrc.title || 'Efecto pasivo';
+      const levels = toArrayEntries(affixSrc.upgrade || affixSrc.levels || affixSrc.desc || affixSrc.list);
+      if (levels.length > 0) {
+        levels.forEach((lvl, i) => {
+          const d = typeof lvl === 'string' ? lvl : lvl.desc || lvl.description || '';
+          affixCards.push({ name: `${afName} · R${i + 1}`, desc: d });
+        });
+      } else if (affixSrc.desc || affixSrc.description) {
+        affixCards.push({ name: afName, desc: affixSrc.desc || affixSrc.description });
+      }
+    }
+    const affixHtml = renderLunarisSubcards(affixCards);
+    if (affixHtml) {
+      sections.push(`
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Pasiva y Refinamientos</h4>
+          ${affixHtml}
+        </section>
+      `);
+    }
+  }
+
+  // 6. Artefactos: Efectos de conjunto (2pc / 4pc) y piezas
+  const setBonusBlocks = [];
+  if (entry.twoPiece || entry['2pc']) {
+    setBonusBlocks.push({ name: '2-Piece Bonus', desc: entry.twoPiece || entry['2pc'] });
+  }
+  if (entry.fourPiece || entry['4pc']) {
+    setBonusBlocks.push({ name: '4-Piece Bonus', desc: entry.fourPiece || entry['4pc'] });
+  }
+  const affixList = entry.setBonus || entry.bonuses || entry.affixList;
+  if (affixList) {
+    if (Array.isArray(affixList)) {
+      affixList.forEach((b, i) => {
+        if (typeof b === 'string') {
+          setBonusBlocks.push({ name: i === 0 ? '2-Piece Bonus' : '4-Piece Bonus', desc: b });
+        } else if (b && typeof b === 'object') {
+          setBonusBlocks.push({
+            name: b.name || (i === 0 ? '2-Piece Bonus' : '4-Piece Bonus'),
+            desc: b.desc || b.description || b.effect || ''
+          });
+        }
+      });
+    } else if (typeof affixList === 'object') {
+      Object.entries(affixList).forEach(([k, v]) => {
+        if (typeof v === 'string') setBonusBlocks.push({ name: `${k}-Piece Bonus`, desc: v });
+      });
+    }
+  }
+  if (setBonusBlocks.length > 0) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Efectos del conjunto</h4>
+        ${renderLunarisSubcards(setBonusBlocks)}
+      </section>
+    `);
+  }
+
+  const piecesHtml = renderLunarisSubcards(entry.pieces || entry.set || entry.suit);
+  if (piecesHtml) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Piezas del set</h4>
+        ${piecesHtml}
+      </section>
+    `);
+  }
+
+  // 7. Fuentes / Obtención (Materiales / Enemigos)
+  const sourcesHtml = renderLunarisSubcards(entry.source || entry.sources || entry.obtain);
+  if (sourcesHtml) {
+    sections.push(`
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Cómo obtenerlo / Fuentes</h4>
+        ${sourcesHtml}
+      </section>
+    `);
+  }
+
+  // 8. Respaldo genérico si no hubo secciones estructuradas (para cualquier categoría nueva)
+  if (sections.length === 0) {
+    const fallbackRows = Object.entries(entry)
+      .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
+      .slice(0, 20)
+      .map(
+        ([k, v]) => `
+          <div class="wiki-kv-row">
+            <span class="wiki-kv-key">${escapeHtml(k)}</span>
+            <span class="wiki-kv-val">${formatLunarisRichText(String(v))}</span>
+          </div>
+        `
+      )
+      .join('');
+    if (fallbackRows) {
+      sections.push(`
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Detalles (${escapeHtml(category)})</h4>
+          <div class="wiki-kv-grid">${fallbackRows}</div>
+        </section>
+      `);
+    }
+  }
+
+  $('wiki-entry-content').innerHTML = `
+    <article class="wiki-article-card">
+      <div class="wiki-article-head">
+        ${
+          iconUrl
+            ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+            : ''
+        }
+        <div class="wiki-article-title-wrap">
+          <h3>${escapeHtml(name)}</h3>
+          ${tagsHtml ? `<div class="wiki-tag-list">${tagsHtml}</div>` : ''}
+          ${desc ? `<div class="wiki-rich-text muted">${formatLunarisRichText(desc)}</div>` : ''}
+        </div>
+      </div>
+
+      ${sections.join('') || '<div class="small muted">Esta entrada no tiene datos adicionales disponibles.</div>'}
     </article>
   `;
 }
@@ -2505,9 +2930,10 @@ async function openWikiEntry(entryPageId) {
   });
 
   if (error || !data?.ok || !data.page) {
+    const msg = await extractEdgeError(error, data);
     $('wiki-entry-content').innerHTML = `
       <div class="empty-state">
-        No se pudo cargar esta entrada: ${escapeHtml(data?.error || error?.message || 'Error desconocido')}
+        No se pudo cargar esta entrada: ${escapeHtml(msg)}
       </div>
     `;
     return;
@@ -2517,11 +2943,63 @@ async function openWikiEntry(entryPageId) {
   renderWikiEntryPage(data.page);
 }
 
+async function openLunarisEntry(category, itemId) {
+  $('wiki-browse-view').classList.add('hidden');
+  $('wiki-entry-view').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  const cacheKey = `${lunarisVersion}:${category}:${itemId}`;
+  if (lunarisEntryCache.has(cacheKey)) {
+    renderLunarisEntry(lunarisEntryCache.get(cacheKey), category);
+    return;
+  }
+
+  $('wiki-entry-content').innerHTML = `<div class="empty-state">Cargando entrada desde Lunaris...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      mode: 'lunaris_entry',
+      category,
+      item_id: itemId,
+      version: lunarisVersion
+    }
+  });
+
+  if (error || !data?.ok || !data.entry) {
+    const msg = await extractEdgeError(error, data);
+    $('wiki-entry-content').innerHTML = `
+      <div class="empty-state">
+        No se pudo cargar esta entrada de Lunaris: ${escapeHtml(msg)}
+      </div>
+    `;
+    return;
+  }
+
+  lunarisEntryCache.set(cacheKey, data.entry);
+  renderLunarisEntry(data.entry, category);
+}
+
 function ensureWikiInitialized() {
   if (wikiInitialized) return;
   wikiInitialized = true;
-  runWikiSearch({ menu_id: wikiActiveMenuId });
+  updateWikiSourceUI();
+  runWikiSearch({ menu_id: wikiActiveMenuId, category: lunarisActiveCat });
 }
+
+document.querySelectorAll('[data-wiki-source]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const nextSource = btn.dataset.wikiSource;
+    if (!nextSource || nextSource === wikiSource) return;
+    wikiSource = nextSource;
+    updateWikiSourceUI();
+    const kw = $('wiki-search-input').value.trim();
+    runWikiSearch({
+      keyword: kw,
+      menu_id: wikiActiveMenuId,
+      category: lunarisActiveCat
+    });
+  });
+});
 
 $('wiki-search-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -2530,7 +3008,7 @@ $('wiki-search-form').addEventListener('submit', (e) => {
     document.querySelectorAll('#wiki-category-pills .pill').forEach((p) => p.classList.remove('active'));
     runWikiSearch({ keyword: kw });
   } else {
-    runWikiSearch({ menu_id: wikiActiveMenuId });
+    runWikiSearch({ menu_id: wikiActiveMenuId, category: lunarisActiveCat });
   }
 });
 
@@ -2538,12 +3016,18 @@ $('wiki-category-pills').addEventListener('click', (e) => {
   const pill = e.target.closest('[data-wiki-menu]');
   if (!pill) return;
   wikiActiveMenuId = pill.dataset.wikiMenu;
+  lunarisActiveCat = pill.dataset.lunarisCat || 'char';
   $('wiki-search-input').value = '';
   document.querySelectorAll('#wiki-category-pills .pill').forEach((p) => p.classList.toggle('active', p === pill));
-  runWikiSearch({ menu_id: wikiActiveMenuId });
+  runWikiSearch({ menu_id: wikiActiveMenuId, category: lunarisActiveCat });
 });
 
 $('wiki-results-grid').addEventListener('click', (e) => {
+  const lunarisCard = e.target.closest('[data-lunaris-id]');
+  if (lunarisCard) {
+    openLunarisEntry(lunarisCard.dataset.lunarisCat || lunarisActiveCat, lunarisCard.dataset.lunarisId);
+    return;
+  }
   const card = e.target.closest('[data-wiki-entry-id]');
   if (card) openWikiEntry(card.dataset.wikiEntryId);
 });
