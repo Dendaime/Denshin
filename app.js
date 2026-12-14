@@ -422,12 +422,35 @@ function renderUnifiedAccountCard(acc) {
         </span>
       </div>
 
-      <!-- RECURSOS EN MANO + ACCESO RÁPIDO MANUAL / CÁMARA -->
+      <!-- RECURSOS EN MANO + BOTÓN DESTINO ENTRELAZADO (+) -->
       <div class="resources-card-box">
         <div class="resources-card-top">
           <div>
             <div class="small muted">Deseos en mano</div>
-            <div class="wishes-big">${acc.wishes_available ?? 0}</div>
+            <div class="wishes-inline-row">
+              <div class="wishes-big">${acc.wishes_available ?? 0}</div>
+              <button
+                type="button"
+                class="btn-fate-add"
+                data-open-resources="${acc.id}"
+                title="Actualizar protogemas, cristales génesis y deseos"
+                aria-label="Actualizar recursos"
+              >
+                <svg class="fate-icon-svg" viewBox="0 0 32 32" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="fateGrad-${acc.id}" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#f6a6d8"/>
+                      <stop offset="50%" stop-color="#c995f8"/>
+                      <stop offset="100%" stop-color="#69d2ff"/>
+                    </linearGradient>
+                  </defs>
+                  <circle cx="16" cy="16" r="13" fill="url(#fateGrad-${acc.id})" opacity="0.28"/>
+                  <path d="M16 3 L19.4 12.6 L29 16 L19.4 19.4 L16 29 L12.6 19.4 L3 16 L12.6 12.6 Z" fill="url(#fateGrad-${acc.id})"/>
+                  <circle cx="16" cy="16" r="3.4" fill="#fff8ff"/>
+                </svg>
+                <span class="fate-plus-sign">+</span>
+              </button>
+            </div>
           </div>
           <div class="target-chip">
             <div class="small muted">Próximo objetivo</div>
@@ -440,11 +463,6 @@ function renderUnifiedAccountCard(acc) {
           <span class="currency-chip">❖ Génesis: <strong>${(acc.genesis_crystals ?? 0).toLocaleString('es-AR')}</strong></span>
           <span class="currency-chip">❂ Entrelaz.: <strong>${acc.intertwined_fates ?? 0}</strong></span>
           <span class="currency-chip">❄ Destin.: <strong>${acc.acquaint_fates ?? 0}</strong></span>
-        </div>
-
-        <div class="resources-quick-actions">
-          <button class="btn btn-secondary btn-sm" data-open-resources="${acc.id}" data-res-mode="manual">✎ Cargar manual</button>
-          <button class="btn btn-secondary btn-sm" data-open-resources="${acc.id}" data-res-mode="camera">📷 Escanear cámara</button>
         </div>
       </div>
 
@@ -527,7 +545,7 @@ $('accounts-status-filter').addEventListener('change', (e) => {
 
 $('general-cards').addEventListener('click', (e) => {
   const resBtn = e.target.closest('[data-open-resources]');
-  if (resBtn) return openResourcesModal(resBtn.dataset.openResources, resBtn.dataset.resMode || 'manual');
+  if (resBtn) return openResourcesModal(resBtn.dataset.openResources);
 
   const editBtn = e.target.closest('[data-edit-account]');
   if (editBtn) return openAccountModal(editBtn.dataset.editAccount);
@@ -1998,31 +2016,8 @@ $('btn-diary-sync').addEventListener('click', () => {
 
 
 // ============================================================================
-// MODAL RECURSOS RÁPIDOS: CARGA MANUAL + ESCANEO POR CÁMARA (OCR POR ÍCONOS)
+// MODAL RECURSOS RÁPIDOS (CARGA MANUAL)
 // ============================================================================
-let tesseractLoaderPromise = null;
-
-function loadTesseract() {
-  if (window.Tesseract) return Promise.resolve(window.Tesseract);
-  if (!tesseractLoaderPromise) {
-    tesseractLoaderPromise = new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-      s.onload = () => resolve(window.Tesseract);
-      s.onerror = () => reject(new Error('No se pudo cargar el motor OCR'));
-      document.head.appendChild(s);
-    });
-  }
-  return tesseractLoaderPromise;
-}
-
-function switchResourcesTab(tab) {
-  document.querySelectorAll('[data-res-tab]').forEach((b) => {
-    b.classList.toggle('active', b.dataset.resTab === tab);
-  });
-  $('res-camera-panel').classList.toggle('hidden', tab !== 'camera');
-}
-
 function updateResourcesPreview() {
   const primos = Math.max(0, parseOptionalInt($('res-primos').value) ?? 0);
   const genesis = Math.max(0, parseOptionalInt($('res-genesis').value) ?? 0);
@@ -2035,31 +2030,9 @@ function updateResourcesPreview() {
   $('res-remainder').textContent = `${remainder} / 160`;
 }
 
-let tesseractWorkerPromise = null;
-let scannedPhotosCount = 0;
-let accumulatedOcrValues = [];
-
-async function getOcrWorker() {
-  if (!tesseractWorkerPromise) {
-    tesseractWorkerPromise = (async () => {
-      const Tesseract = await loadTesseract();
-      const worker = await Tesseract.createWorker('eng');
-      await worker.setParameters({
-        tessedit_char_whitelist: '0123456789,',
-        tessedit_pageseg_mode: '11' // Sparse text: ideal para números aislados en HUD
-      });
-      return worker;
-    })();
-  }
-  return tesseractWorkerPromise;
-}
-
-function openResourcesModal(accountId, mode = 'manual') {
+function openResourcesModal(accountId) {
   const acc = state.accounts.find((a) => a.id === accountId);
   if (!acc) return;
-
-  scannedPhotosCount = 0;
-  accumulatedOcrValues = [];
 
   $('modal-resources-title').textContent = `Recursos · ${acc.name}`;
   $('res-account-id').value = acc.id;
@@ -2067,23 +2040,10 @@ function openResourcesModal(accountId, mode = 'manual') {
   $('res-genesis').value = acc.genesis_crystals ?? 0;
   $('res-intertwined').value = acc.intertwined_fates ?? 0;
   $('res-acquaint').value = acc.acquaint_fates ?? 0;
-  $('res-scan-preset').value = 'auto';
 
-  $('res-camera-preview-wrap').classList.add('hidden');
-  $('res-ocr-status').classList.add('hidden');
-  $('res-ocr-chips').classList.add('hidden');
-  $('res-ocr-chips').innerHTML = '';
-  $('res-camera-input').value = '';
-  $('res-gallery-input').value = '';
-
-  switchResourcesTab(mode);
   updateResourcesPreview();
   $('modal-resources').showModal();
 }
-
-document.querySelectorAll('[data-res-tab]').forEach((btn) => {
-  btn.addEventListener('click', () => switchResourcesTab(btn.dataset.resTab));
-});
 
 ['res-primos', 'res-genesis', 'res-intertwined', 'res-acquaint'].forEach((id) => {
   $(id).addEventListener('input', updateResourcesPreview);
@@ -2105,293 +2065,6 @@ document.querySelectorAll('[data-delta-fates]').forEach((btn) => {
     $('res-intertwined').value = String(Math.max(0, curr + delta));
     updateResourcesPreview();
   });
-});
-
-// Convertir RGB a HSV para clasificar el ícono a la izquierda de cada número detectado
-function rgbToHsv(r, g, b) {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const d = max - min;
-  let h = 0;
-  if (d !== 0) {
-    if (max === rn) h = ((gn - bn) / d) % 6;
-    else if (max === gn) h = (bn - rn) / d + 2;
-    else h = (rn - gn) / d + 4;
-    h *= 60;
-    if (h < 0) h += 360;
-  }
-  const s = max === 0 ? 0 : d / max;
-  return { h, s, v: max };
-}
-
-// Convierte el texto blanco brillante del HUD de Genshin en texto negro nítido sobre fondo blanco
-function buildInvertedOcrCanvas(srcCanvas) {
-  const ocrCanvas = document.createElement('canvas');
-  ocrCanvas.width = srcCanvas.width;
-  ocrCanvas.height = srcCanvas.height;
-  const octx = ocrCanvas.getContext('2d', { willReadFrequently: true });
-  octx.drawImage(srcCanvas, 0, 0);
-
-  const imgData = octx.getImageData(0, 0, ocrCanvas.width, ocrCanvas.height);
-  const d = imgData.data;
-
-  for (let i = 0; i < d.length; i += 4) {
-    const r = d[i];
-    const g = d[i + 1];
-    const b = d[i + 2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
-
-    // Los dígitos del HUD son blancos/casi blancos (alta luminancia y baja saturación)
-    let out = 255;
-    if (lum >= 175 && sat <= 0.35) {
-      out = 0;
-    } else if (lum >= 145 && sat <= 0.32) {
-      // Transición suave para mantener bordes antialias nítidos
-      out = Math.round(((175 - lum) / 30) * 255);
-    }
-    d[i] = out;
-    d[i + 1] = out;
-    d[i + 2] = out;
-  }
-
-  octx.putImageData(imgData, 0, 0);
-  return ocrCanvas;
-}
-
-function classifyIconPatch(ctx, bbox) {
-  const hBox = Math.max(14, bbox.y1 - bbox.y0);
-  const patchW = Math.round(hBox * 1.9);
-  const patchX = Math.max(0, Math.round(bbox.x0 - patchW - hBox * 0.15));
-  const patchY = Math.max(0, Math.round(bbox.y0 - hBox * 0.4));
-  const patchH = Math.min(ctx.canvas.height - patchY, Math.round(hBox * 1.8));
-  const safeW = Math.min(ctx.canvas.width - patchX, patchW);
-
-  if (safeW < 6 || patchH < 6) return 'unknown';
-
-  const imgData = ctx.getImageData(patchX, patchY, safeW, patchH).data;
-  const totalPx = safeW * patchH;
-  let pinkPixels = 0;
-  let cyanPixels = 0;
-  let brightWhitePixels = 0;
-
-  for (let i = 0; i < imgData.length; i += 4) {
-    const { h, s, v } = rgbToHsv(imgData[i], imgData[i + 1], imgData[i + 2]);
-    if (v < 0.38) continue;
-    // Destino Entrelazado es el único ícono con rosa/magenta/violeta
-    if (s > 0.18 && (h >= 255 || h <= 18)) {
-      pinkPixels++;
-    } else if (s > 0.28 && h >= 175 && h <= 232) {
-      cyanPixels++;
-    } else if (v > 0.78 && s <= 0.26) {
-      brightWhitePixels++;
-    }
-  }
-
-  if (pinkPixels >= Math.max(6, totalPx * 0.012)) return 'intertwined';
-  if (cyanPixels >= Math.max(12, totalPx * 0.03) && cyanPixels > brightWhitePixels) return 'cyan_icon';
-  if (brightWhitePixels >= Math.max(10, totalPx * 0.02)) return 'primogems';
-  return 'unknown';
-}
-
-function renderAccumulatedOcrChips() {
-  const chipsEl = $('res-ocr-chips');
-  if (accumulatedOcrValues.length === 0) {
-    chipsEl.classList.add('hidden');
-    return;
-  }
-  const unique = [...new Set(accumulatedOcrValues)];
-  chipsEl.innerHTML =
-    `<span class="small muted">Detectados (${scannedPhotosCount} ${scannedPhotosCount === 1 ? 'foto' : 'fotos'}):</span> ` +
-    unique
-      .map(
-        (v) =>
-          `<button type="button" class="pill" data-apply-ocr-val="${v}" title="Tocá para asignar al campo seleccionado">${v.toLocaleString('es-AR')}</button>`
-      )
-      .join('');
-  chipsEl.classList.remove('hidden');
-}
-
-async function processCameraFiles(fileList) {
-  const files = Array.from(fileList || []).filter(Boolean);
-  if (files.length === 0) return;
-
-  const statusEl = $('res-ocr-status');
-  const canvas = $('res-camera-canvas');
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const preset = $('res-scan-preset').value;
-
-  statusEl.textContent = 'Preparando motor OCR (solo la primera vez tarda unos segundos)...';
-  statusEl.classList.remove('hidden');
-
-  try {
-    const worker = await getOcrWorker();
-
-    for (let idx = 0; idx < files.length; idx++) {
-      const file = files[idx];
-      const imgUrl = URL.createObjectURL(file);
-      try {
-        const img = await new Promise((resolve, reject) => {
-          const el = new Image();
-          el.onload = () => resolve(el);
-          el.onerror = reject;
-          el.src = imgUrl;
-        });
-
-        const maxW = 1400;
-        const scale = Math.min(1, maxW / img.width);
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        $('res-camera-preview-wrap').classList.remove('hidden');
-
-        statusEl.textContent =
-          files.length > 1
-            ? `Analizando foto ${idx + 1} de ${files.length}...`
-            : 'Analizando números e íconos en pantalla...';
-
-        // Preprocesar imagen a alto contraste (blanco->negro sobre fondo blanco)
-        const ocrCanvas = buildInvertedOcrCanvas(canvas);
-        const result = await worker.recognize(ocrCanvas);
-
-        const words = (result?.data?.words || [])
-          .map((w) => {
-            const clean = String(w.text || '').replace(/[^\d]/g, '');
-            const hBox = w.bbox ? w.bbox.y1 - w.bbox.y0 : 0;
-            if (!clean || hBox < 10 || (w.confidence ?? 0) < 42) return null;
-            const val = Number.parseInt(clean, 10);
-            if (Number.isNaN(val) || val > 9999999) return null;
-            return {
-              value: val,
-              confidence: w.confidence ?? 0,
-              bbox: w.bbox,
-              cy: (w.bbox.y0 + w.bbox.y1) / 2,
-              h: hBox,
-              iconKind: classifyIconPatch(ctx, w.bbox)
-            };
-          })
-          .filter(Boolean)
-          .sort((a, b) => a.bbox.x0 - b.bbox.x0);
-
-        scannedPhotosCount++;
-        words.forEach((w) => accumulatedOcrValues.push(w.value));
-
-        if (words.length === 0) continue;
-
-        // Agrupar tokens que están en la misma fila horizontal (la barra superior de recursos)
-        const hudWords = words.slice().sort((a, b) => a.bbox.x0 - b.bbox.x0);
-
-        let detectedPrimos = null;
-        let detectedGenesis = null;
-        let detectedIntertwined = null;
-        let detectedAcquaint = null;
-
-        if (preset === 'genesis_only') {
-          const best = hudWords.slice().sort((a, b) => b.confidence - a.confidence)[0];
-          if (best) detectedGenesis = best.value;
-        } else if (preset === 'wish_promotional') {
-          if (hudWords.length >= 2) {
-            detectedPrimos = hudWords[0].value;
-            detectedIntertwined = hudWords[hudWords.length - 1].value;
-          } else if (hudWords.length === 1) {
-            detectedPrimos = hudWords[0].value;
-          }
-        } else if (preset === 'wish_standard') {
-          if (hudWords.length >= 2) {
-            detectedPrimos = hudWords[0].value;
-            detectedAcquaint = hudWords[hudWords.length - 1].value;
-          } else if (hudWords.length === 1) {
-            detectedPrimos = hudWords[0].value;
-          }
-        } else if (preset === 'shop') {
-          if (hudWords.length >= 2) {
-            detectedGenesis = hudWords[0].value;
-            detectedPrimos = hudWords[hudWords.length - 1].value;
-          } else if (hudWords.length === 1) {
-            detectedGenesis = hudWords[0].value;
-          }
-        } else {
-          // MODO AUTOMÁTICO (por íconos + orden izquierda->derecha)
-          const pinkToken = hudWords.find((w) => w.iconKind === 'intertwined');
-          if (pinkToken) {
-            detectedIntertwined = pinkToken.value;
-            const leftOfPink = hudWords.find(
-              (w) => w !== pinkToken && w.bbox.x0 < pinkToken.bbox.x0 && Math.abs(w.cy - pinkToken.cy) < Math.max(w.h, pinkToken.h) * 2
-            );
-            if (leftOfPink) detectedPrimos = leftOfPink.value;
-          }
-
-          for (const w of hudWords) {
-            if (w.value === detectedIntertwined || w.value === detectedPrimos) continue;
-            if (w.iconKind === 'primogems' && detectedPrimos === null) {
-              detectedPrimos = w.value;
-            } else if (w.iconKind === 'cyan_icon') {
-              if (detectedPrimos === null && detectedGenesis === null) {
-                detectedGenesis = w.value;
-              } else if (detectedAcquaint === null && detectedIntertwined === null) {
-                detectedAcquaint = w.value;
-              }
-            }
-          }
-
-          // Si hay exactamente 2 números en la misma fila y uno no clasificó:
-          if (detectedPrimos === null && detectedIntertwined === null && hudWords.length === 2) {
-            detectedPrimos = hudWords[0].value;
-            detectedIntertwined = hudWords[1].value;
-          } else if (detectedPrimos === null && hudWords.length === 1) {
-            if (hudWords[0].iconKind === 'cyan_icon') detectedGenesis = hudWords[0].value;
-            else detectedPrimos = hudWords[0].value;
-          }
-        }
-
-        // Solo actualizar los campos detectados en ESTA foto (sin borrar lo cargado en fotos anteriores)
-        if (detectedPrimos !== null) $('res-primos').value = String(detectedPrimos);
-        if (detectedGenesis !== null) $('res-genesis').value = String(detectedGenesis);
-        if (detectedIntertwined !== null) $('res-intertwined').value = String(detectedIntertwined);
-        if (detectedAcquaint !== null) $('res-acquaint').value = String(detectedAcquaint);
-      } finally {
-        URL.revokeObjectURL(imgUrl);
-      }
-    }
-
-    updateResourcesPreview();
-    renderAccumulatedOcrChips();
-
-    statusEl.textContent =
-      accumulatedOcrValues.length > 0
-        ? `¡Listo! (${scannedPhotosCount} ${scannedPhotosCount === 1 ? 'foto escaneada' : 'fotos escaneadas'}). Podés agregar otra foto (ej. Tienda para Génesis) o tocar Guardar recursos.`
-        : 'No se detectaron números claros. Acercá un poco más la cámara a la barra de recursos e intentá de nuevo.';
-  } catch (err) {
-    statusEl.textContent = `Error al escanear: ${err instanceof Error ? err.message : 'Intentá con otra foto'}`;
-  } finally {
-    // Limpiar los inputs para permitir sacar otra foto inmediatamente
-    $('res-camera-input').value = '';
-    $('res-gallery-input').value = '';
-  }
-}
-
-$('res-camera-input').addEventListener('change', (e) => processCameraFiles(e.target.files));
-$('res-gallery-input').addEventListener('change', (e) => processCameraFiles(e.target.files));
-
-// Permitir tocar cualquier chip de número detectado para pegarlo en el campo enfocado (o Protogemas por defecto)
-let lastFocusedResInput = $('res-primos');
-['res-primos', 'res-genesis', 'res-intertwined', 'res-acquaint'].forEach((id) => {
-  $(id).addEventListener('focus', () => {
-    lastFocusedResInput = $(id);
-  });
-});
-
-$('res-ocr-chips').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-apply-ocr-val]');
-  if (!btn || !lastFocusedResInput) return;
-  lastFocusedResInput.value = btn.dataset.applyOcrVal;
-  updateResourcesPreview();
-  showToast(`Valor ${btn.dataset.applyOcrVal} asignado`);
 });
 
 $('form-resources').addEventListener('submit', async (e) => {

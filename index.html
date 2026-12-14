@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
 </head>
 <body>
   <!-- PANTALLA DE CONFIGURACIÓN FALTANTE -->
@@ -263,7 +263,7 @@
     </nav>
   </div>
 
-  <!-- MODAL: ACTUALIZACIÓN RÁPIDA DE RECURSOS (MANUAL + CÁMARA OCR) -->
+  <!-- MODAL: ACTUALIZACIÓN RÁPIDA DE RECURSOS (MANUAL) -->
   <dialog id="modal-resources" class="modal">
     <form id="form-resources" method="dialog" class="modal-card modal-resources-card">
       <div class="modal-header">
@@ -273,49 +273,6 @@
 
       <input type="hidden" id="res-account-id" />
 
-      <div class="res-mode-tabs" role="tablist">
-        <button type="button" class="res-mode-tab active" data-res-tab="manual">✎ Carga manual</button>
-        <button type="button" class="res-mode-tab" data-res-tab="camera">📷 Escanear con cámara</button>
-      </div>
-
-      <!-- PANEL CÁMARA (OCR EN NAVEGADOR POR ÍCONOS DE HUD) -->
-      <div id="res-camera-panel" class="res-camera-panel hidden">
-        <p class="small muted" style="margin:0;">
-          Apuntá de cerca a la barra superior de recursos. Podés sacar <strong>varias fotos seguidas</strong>
-          (ej. primero Gachapón y luego Tienda para Cristales Génesis) sin perder lo ya cargado.
-        </p>
-
-        <label class="field">
-          <span>Pantalla a escanear</span>
-          <select id="res-scan-preset" class="input-sm" style="width:100%;">
-            <option value="auto">Automático (detecta por íconos)</option>
-            <option value="wish_promotional">Gachapón Promocional (Protos + Entrelazados)</option>
-            <option value="wish_standard">Gachapón Permanente (Protos + Destinados)</option>
-            <option value="shop">Tienda (Cristales Génesis + Protogemas)</option>
-            <option value="genesis_only">Solo Cristales Génesis</option>
-          </select>
-        </label>
-
-        <div class="camera-actions-row">
-          <label class="btn btn-primary camera-file-btn">
-            📷 Abrir cámara
-            <input id="res-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
-          </label>
-          <label class="btn btn-secondary camera-file-btn">
-            🖼 Elegir foto(s)
-            <input id="res-gallery-input" type="file" accept="image/*" multiple class="hidden" />
-          </label>
-        </div>
-
-        <div id="res-camera-preview-wrap" class="camera-preview-wrap hidden">
-          <canvas id="res-camera-canvas" class="camera-canvas"></canvas>
-        </div>
-
-        <p id="res-ocr-status" class="small muted hidden" style="margin:0;"></p>
-        <div id="res-ocr-chips" class="ocr-chips hidden"></div>
-      </div>
-
-      <!-- CAMPOS EDITABLES (SIEMPRE VISIBLES PARA VERIFICAR / GUARDAR) -->
       <div class="form-grid">
         <label class="field">
           <span>✦ Protogemas</span>
@@ -677,6 +634,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=13"></script>
+  <script type="module" src="./app.js?v=14"></script>
 </body>
 </html>
