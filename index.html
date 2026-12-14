@@ -281,9 +281,20 @@
       <!-- PANEL CÁMARA (OCR EN NAVEGADOR POR ÍCONOS DE HUD) -->
       <div id="res-camera-panel" class="res-camera-panel hidden">
         <p class="small muted" style="margin:0;">
-          Apuntá a la barra superior de la pantalla de Gachapón o Tienda de Genshin. El reconocimiento corre
-          <strong>100% en tu dispositivo</strong> y detecta Protogemas, Cristales Génesis y Deseos según sus íconos.
+          Apuntá de cerca a la barra superior de recursos. Podés sacar <strong>varias fotos seguidas</strong>
+          (ej. primero Gachapón y luego Tienda para Cristales Génesis) sin perder lo ya cargado.
         </p>
+
+        <label class="field">
+          <span>Pantalla a escanear</span>
+          <select id="res-scan-preset" class="input-sm" style="width:100%;">
+            <option value="auto">Automático (detecta por íconos)</option>
+            <option value="wish_promotional">Gachapón Promocional (Protos + Entrelazados)</option>
+            <option value="wish_standard">Gachapón Permanente (Protos + Destinados)</option>
+            <option value="shop">Tienda (Cristales Génesis + Protogemas)</option>
+            <option value="genesis_only">Solo Cristales Génesis</option>
+          </select>
+        </label>
 
         <div class="camera-actions-row">
           <label class="btn btn-primary camera-file-btn">
@@ -291,8 +302,8 @@
             <input id="res-camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
           </label>
           <label class="btn btn-secondary camera-file-btn">
-            🖼 Elegir foto
-            <input id="res-gallery-input" type="file" accept="image/*" class="hidden" />
+            🖼 Elegir foto(s)
+            <input id="res-gallery-input" type="file" accept="image/*" multiple class="hidden" />
           </label>
         </div>
 
@@ -666,6 +677,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=12"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </body>
 </html>

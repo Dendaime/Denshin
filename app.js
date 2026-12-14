@@ -2035,9 +2035,31 @@ function updateResourcesPreview() {
   $('res-remainder').textContent = `${remainder} / 160`;
 }
 
+let tesseractWorkerPromise = null;
+let scannedPhotosCount = 0;
+let accumulatedOcrValues = [];
+
+async function getOcrWorker() {
+  if (!tesseractWorkerPromise) {
+    tesseractWorkerPromise = (async () => {
+      const Tesseract = await loadTesseract();
+      const worker = await Tesseract.createWorker('eng');
+      await worker.setParameters({
+        tessedit_char_whitelist: '0123456789,',
+        tessedit_pageseg_mode: '11' // Sparse text: ideal para números aislados en HUD
+      });
+      return worker;
+    })();
+  }
+  return tesseractWorkerPromise;
+}
+
 function openResourcesModal(accountId, mode = 'manual') {
   const acc = state.accounts.find((a) => a.id === accountId);
   if (!acc) return;
+
+  scannedPhotosCount = 0;
+  accumulatedOcrValues = [];
 
   $('modal-resources-title').textContent = `Recursos · ${acc.name}`;
   $('res-account-id').value = acc.id;
@@ -2045,6 +2067,7 @@ function openResourcesModal(accountId, mode = 'manual') {
   $('res-genesis').value = acc.genesis_crystals ?? 0;
   $('res-intertwined').value = acc.intertwined_fates ?? 0;
   $('res-acquaint').value = acc.acquaint_fates ?? 0;
+  $('res-scan-preset').value = 'auto';
 
   $('res-camera-preview-wrap').classList.add('hidden');
   $('res-ocr-status').classList.add('hidden');
@@ -2104,156 +2127,256 @@ function rgbToHsv(r, g, b) {
   return { h, s, v: max };
 }
 
+// Convierte el texto blanco brillante del HUD de Genshin en texto negro nítido sobre fondo blanco
+function buildInvertedOcrCanvas(srcCanvas) {
+  const ocrCanvas = document.createElement('canvas');
+  ocrCanvas.width = srcCanvas.width;
+  ocrCanvas.height = srcCanvas.height;
+  const octx = ocrCanvas.getContext('2d', { willReadFrequently: true });
+  octx.drawImage(srcCanvas, 0, 0);
+
+  const imgData = octx.getImageData(0, 0, ocrCanvas.width, ocrCanvas.height);
+  const d = imgData.data;
+
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC === 0 ? 0 : (maxC - minC) / maxC;
+
+    // Los dígitos del HUD son blancos/casi blancos (alta luminancia y baja saturación)
+    let out = 255;
+    if (lum >= 175 && sat <= 0.35) {
+      out = 0;
+    } else if (lum >= 145 && sat <= 0.32) {
+      // Transición suave para mantener bordes antialias nítidos
+      out = Math.round(((175 - lum) / 30) * 255);
+    }
+    d[i] = out;
+    d[i + 1] = out;
+    d[i + 2] = out;
+  }
+
+  octx.putImageData(imgData, 0, 0);
+  return ocrCanvas;
+}
+
 function classifyIconPatch(ctx, bbox) {
-  const hBox = Math.max(12, bbox.y1 - bbox.y0);
-  const patchW = Math.round(hBox * 1.45);
-  const patchX = Math.max(0, Math.round(bbox.x0 - patchW - hBox * 0.2));
-  const patchY = Math.max(0, Math.round(bbox.y0 - hBox * 0.25));
-  const patchH = Math.min(ctx.canvas.height - patchY, Math.round(hBox * 1.5));
+  const hBox = Math.max(14, bbox.y1 - bbox.y0);
+  const patchW = Math.round(hBox * 1.9);
+  const patchX = Math.max(0, Math.round(bbox.x0 - patchW - hBox * 0.15));
+  const patchY = Math.max(0, Math.round(bbox.y0 - hBox * 0.4));
+  const patchH = Math.min(ctx.canvas.height - patchY, Math.round(hBox * 1.8));
   const safeW = Math.min(ctx.canvas.width - patchX, patchW);
 
   if (safeW < 6 || patchH < 6) return 'unknown';
 
   const imgData = ctx.getImageData(patchX, patchY, safeW, patchH).data;
+  const totalPx = safeW * patchH;
   let pinkPixels = 0;
   let cyanPixels = 0;
   let brightWhitePixels = 0;
 
   for (let i = 0; i < imgData.length; i += 4) {
     const { h, s, v } = rgbToHsv(imgData[i], imgData[i + 1], imgData[i + 2]);
-    if (v < 0.35) continue;
-    if (s > 0.24 && (h >= 270 || h <= 15)) {
+    if (v < 0.38) continue;
+    // Destino Entrelazado es el único ícono con rosa/magenta/violeta
+    if (s > 0.18 && (h >= 255 || h <= 18)) {
       pinkPixels++;
-    } else if (s > 0.26 && h >= 175 && h <= 235) {
+    } else if (s > 0.28 && h >= 175 && h <= 232) {
       cyanPixels++;
-    } else if (v > 0.72 && s <= 0.26) {
+    } else if (v > 0.78 && s <= 0.26) {
       brightWhitePixels++;
     }
   }
 
-  if (pinkPixels >= 18 && pinkPixels > cyanPixels * 0.6) return 'intertwined';
-  if (cyanPixels >= 24 && cyanPixels > brightWhitePixels * 0.8) return 'cyan_icon';
-  if (brightWhitePixels >= 20) return 'primogems';
+  if (pinkPixels >= Math.max(6, totalPx * 0.012)) return 'intertwined';
+  if (cyanPixels >= Math.max(12, totalPx * 0.03) && cyanPixels > brightWhitePixels) return 'cyan_icon';
+  if (brightWhitePixels >= Math.max(10, totalPx * 0.02)) return 'primogems';
   return 'unknown';
 }
 
-async function processCameraFile(file) {
-  if (!file) return;
-  const statusEl = $('res-ocr-status');
+function renderAccumulatedOcrChips() {
   const chipsEl = $('res-ocr-chips');
+  if (accumulatedOcrValues.length === 0) {
+    chipsEl.classList.add('hidden');
+    return;
+  }
+  const unique = [...new Set(accumulatedOcrValues)];
+  chipsEl.innerHTML =
+    `<span class="small muted">Detectados (${scannedPhotosCount} ${scannedPhotosCount === 1 ? 'foto' : 'fotos'}):</span> ` +
+    unique
+      .map(
+        (v) =>
+          `<button type="button" class="pill" data-apply-ocr-val="${v}" title="Tocá para asignar al campo seleccionado">${v.toLocaleString('es-AR')}</button>`
+      )
+      .join('');
+  chipsEl.classList.remove('hidden');
+}
+
+async function processCameraFiles(fileList) {
+  const files = Array.from(fileList || []).filter(Boolean);
+  if (files.length === 0) return;
+
+  const statusEl = $('res-ocr-status');
   const canvas = $('res-camera-canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const preset = $('res-scan-preset').value;
 
-  statusEl.textContent = 'Cargando imagen y preparando reconocimiento...';
+  statusEl.textContent = 'Preparando motor OCR (solo la primera vez tarda unos segundos)...';
   statusEl.classList.remove('hidden');
-  chipsEl.classList.add('hidden');
-  chipsEl.innerHTML = '';
 
-  const imgUrl = URL.createObjectURL(file);
   try {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = imgUrl;
-    });
+    const worker = await getOcrWorker();
 
-    const maxW = 1400;
-    const scale = Math.min(1, maxW / img.width);
-    canvas.width = Math.round(img.width * scale);
-    canvas.height = Math.round(img.height * scale);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    $('res-camera-preview-wrap').classList.remove('hidden');
+    for (let idx = 0; idx < files.length; idx++) {
+      const file = files[idx];
+      const imgUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = imgUrl;
+        });
 
-    statusEl.textContent = 'Cargando motor OCR (solo la primera vez tarda unos segundos)...';
-    const Tesseract = await loadTesseract();
+        const maxW = 1400;
+        const scale = Math.min(1, maxW / img.width);
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        $('res-camera-preview-wrap').classList.remove('hidden');
 
-    statusEl.textContent = 'Reconociendo números e íconos en pantalla...';
-    const result = await Tesseract.recognize(canvas, 'eng', {
-      logger: (m) => {
-        if (m.status === 'recognizing text' && typeof m.progress === 'number') {
-          statusEl.textContent = `Analizando pantalla... ${Math.round(m.progress * 100)}%`;
+        statusEl.textContent =
+          files.length > 1
+            ? `Analizando foto ${idx + 1} de ${files.length}...`
+            : 'Analizando números e íconos en pantalla...';
+
+        // Preprocesar imagen a alto contraste (blanco->negro sobre fondo blanco)
+        const ocrCanvas = buildInvertedOcrCanvas(canvas);
+        const result = await worker.recognize(ocrCanvas);
+
+        const words = (result?.data?.words || [])
+          .map((w) => {
+            const clean = String(w.text || '').replace(/[^\d]/g, '');
+            const hBox = w.bbox ? w.bbox.y1 - w.bbox.y0 : 0;
+            if (!clean || hBox < 10 || (w.confidence ?? 0) < 42) return null;
+            const val = Number.parseInt(clean, 10);
+            if (Number.isNaN(val) || val > 9999999) return null;
+            return {
+              value: val,
+              confidence: w.confidence ?? 0,
+              bbox: w.bbox,
+              cy: (w.bbox.y0 + w.bbox.y1) / 2,
+              h: hBox,
+              iconKind: classifyIconPatch(ctx, w.bbox)
+            };
+          })
+          .filter(Boolean)
+          .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+
+        scannedPhotosCount++;
+        words.forEach((w) => accumulatedOcrValues.push(w.value));
+
+        if (words.length === 0) continue;
+
+        // Agrupar tokens que están en la misma fila horizontal (la barra superior de recursos)
+        const hudWords = words.slice().sort((a, b) => a.bbox.x0 - b.bbox.x0);
+
+        let detectedPrimos = null;
+        let detectedGenesis = null;
+        let detectedIntertwined = null;
+        let detectedAcquaint = null;
+
+        if (preset === 'genesis_only') {
+          const best = hudWords.slice().sort((a, b) => b.confidence - a.confidence)[0];
+          if (best) detectedGenesis = best.value;
+        } else if (preset === 'wish_promotional') {
+          if (hudWords.length >= 2) {
+            detectedPrimos = hudWords[0].value;
+            detectedIntertwined = hudWords[hudWords.length - 1].value;
+          } else if (hudWords.length === 1) {
+            detectedPrimos = hudWords[0].value;
+          }
+        } else if (preset === 'wish_standard') {
+          if (hudWords.length >= 2) {
+            detectedPrimos = hudWords[0].value;
+            detectedAcquaint = hudWords[hudWords.length - 1].value;
+          } else if (hudWords.length === 1) {
+            detectedPrimos = hudWords[0].value;
+          }
+        } else if (preset === 'shop') {
+          if (hudWords.length >= 2) {
+            detectedGenesis = hudWords[0].value;
+            detectedPrimos = hudWords[hudWords.length - 1].value;
+          } else if (hudWords.length === 1) {
+            detectedGenesis = hudWords[0].value;
+          }
+        } else {
+          // MODO AUTOMÁTICO (por íconos + orden izquierda->derecha)
+          const pinkToken = hudWords.find((w) => w.iconKind === 'intertwined');
+          if (pinkToken) {
+            detectedIntertwined = pinkToken.value;
+            const leftOfPink = hudWords.find(
+              (w) => w !== pinkToken && w.bbox.x0 < pinkToken.bbox.x0 && Math.abs(w.cy - pinkToken.cy) < Math.max(w.h, pinkToken.h) * 2
+            );
+            if (leftOfPink) detectedPrimos = leftOfPink.value;
+          }
+
+          for (const w of hudWords) {
+            if (w.value === detectedIntertwined || w.value === detectedPrimos) continue;
+            if (w.iconKind === 'primogems' && detectedPrimos === null) {
+              detectedPrimos = w.value;
+            } else if (w.iconKind === 'cyan_icon') {
+              if (detectedPrimos === null && detectedGenesis === null) {
+                detectedGenesis = w.value;
+              } else if (detectedAcquaint === null && detectedIntertwined === null) {
+                detectedAcquaint = w.value;
+              }
+            }
+          }
+
+          // Si hay exactamente 2 números en la misma fila y uno no clasificó:
+          if (detectedPrimos === null && detectedIntertwined === null && hudWords.length === 2) {
+            detectedPrimos = hudWords[0].value;
+            detectedIntertwined = hudWords[1].value;
+          } else if (detectedPrimos === null && hudWords.length === 1) {
+            if (hudWords[0].iconKind === 'cyan_icon') detectedGenesis = hudWords[0].value;
+            else detectedPrimos = hudWords[0].value;
+          }
         }
-      }
-    });
 
-    const words = (result?.data?.words || [])
-      .map((w) => {
-        const clean = String(w.text || '').replace(/[^\d]/g, '');
-        if (!clean) return null;
-        const val = Number.parseInt(clean, 10);
-        if (Number.isNaN(val) || val > 9999999) return null;
-        return {
-          value: val,
-          bbox: w.bbox,
-          iconKind: classifyIconPatch(ctx, w.bbox)
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.bbox.x0 - b.bbox.x0);
-
-    if (words.length === 0) {
-      statusEl.textContent =
-        'No se detectaron números claros. Intentá acercar más la cámara a la barra de recursos con buena nitidez.';
-      return;
-    }
-
-    // Asignación inteligente por ícono + orden espacial de izquierda a derecha
-    let detectedPrimos = null;
-    let detectedGenesis = null;
-    let detectedIntertwined = null;
-    let detectedAcquaint = null;
-
-    for (const w of words) {
-      if (w.iconKind === 'intertwined' && detectedIntertwined === null) {
-        detectedIntertwined = w.value;
-      } else if (w.iconKind === 'primogems' && detectedPrimos === null) {
-        detectedPrimos = w.value;
-      } else if (w.iconKind === 'cyan_icon') {
-        if (detectedPrimos === null && detectedGenesis === null) {
-          detectedGenesis = w.value;
-        } else if (detectedAcquaint === null) {
-          detectedAcquaint = w.value;
-        }
+        // Solo actualizar los campos detectados en ESTA foto (sin borrar lo cargado en fotos anteriores)
+        if (detectedPrimos !== null) $('res-primos').value = String(detectedPrimos);
+        if (detectedGenesis !== null) $('res-genesis').value = String(detectedGenesis);
+        if (detectedIntertwined !== null) $('res-intertwined').value = String(detectedIntertwined);
+        if (detectedAcquaint !== null) $('res-acquaint').value = String(detectedAcquaint);
+      } finally {
+        URL.revokeObjectURL(imgUrl);
       }
     }
 
-    // Fallback: si no se detectó por ícono pero hay números claros, asignar el mayor a Protogemas
-    if (detectedPrimos === null && words.length > 0) {
-      const remaining = words.filter(
-        (w) => w.value !== detectedIntertwined && w.value !== detectedGenesis && w.value !== detectedAcquaint
-      );
-      if (remaining.length > 0) {
-        const biggest = remaining.slice().sort((a, b) => b.value - a.value)[0];
-        detectedPrimos = biggest.value;
-      }
-    }
-
-    if (detectedPrimos !== null) $('res-primos').value = String(detectedPrimos);
-    if (detectedGenesis !== null) $('res-genesis').value = String(detectedGenesis);
-    if (detectedIntertwined !== null) $('res-intertwined').value = String(detectedIntertwined);
-    if (detectedAcquaint !== null) $('res-acquaint').value = String(detectedAcquaint);
     updateResourcesPreview();
+    renderAccumulatedOcrChips();
 
-    statusEl.textContent = `¡Listo! Se detectaron ${words.length} números. Verificá los campos abajo (o tocá un número detectado para asignarlo):`;
-    chipsEl.innerHTML =
-      `<span class="small muted">Detectados:</span> ` +
-      words
-        .map(
-          (w) =>
-            `<button type="button" class="pill" data-apply-ocr-val="${w.value}" title="Tocá para copiar este número">${w.value.toLocaleString('es-AR')}</button>`
-        )
-        .join('');
-    chipsEl.classList.remove('hidden');
+    statusEl.textContent =
+      accumulatedOcrValues.length > 0
+        ? `¡Listo! (${scannedPhotosCount} ${scannedPhotosCount === 1 ? 'foto escaneada' : 'fotos escaneadas'}). Podés agregar otra foto (ej. Tienda para Génesis) o tocar Guardar recursos.`
+        : 'No se detectaron números claros. Acercá un poco más la cámara a la barra de recursos e intentá de nuevo.';
   } catch (err) {
     statusEl.textContent = `Error al escanear: ${err instanceof Error ? err.message : 'Intentá con otra foto'}`;
   } finally {
-    URL.revokeObjectURL(imgUrl);
+    // Limpiar los inputs para permitir sacar otra foto inmediatamente
+    $('res-camera-input').value = '';
+    $('res-gallery-input').value = '';
   }
 }
 
-$('res-camera-input').addEventListener('change', (e) => processCameraFile(e.target.files?.[0]));
-$('res-gallery-input').addEventListener('change', (e) => processCameraFile(e.target.files?.[0]));
+$('res-camera-input').addEventListener('change', (e) => processCameraFiles(e.target.files));
+$('res-gallery-input').addEventListener('change', (e) => processCameraFiles(e.target.files));
 
 // Permitir tocar cualquier chip de número detectado para pegarlo en el campo enfocado (o Protogemas por defecto)
 let lastFocusedResInput = $('res-primos');
