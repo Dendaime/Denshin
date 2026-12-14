@@ -2727,18 +2727,49 @@ function renderWikiEntryPage(page) {
   `;
 }
 
+const lunarisMaterialsMap = new Map();
+
+function parseLunarisRarityClient(raw) {
+  if (typeof raw === 'number' && raw >= 1 && raw <= 5) return raw;
+  const s = String(raw || '').toUpperCase();
+  if (s.includes('ORANGE') || s === '5') return 5;
+  if (s.includes('PURPLE') || s === '4') return 4;
+  if (s.includes('BLUE') || s === '3') return 3;
+  if (s.includes('GREEN') || s === '2') return 2;
+  if (s.includes('WHITE') || s === '1') return 1;
+  return null;
+}
+
+function renderMaterialChipHtml(matId, count, fallbackIcon = '') {
+  const idStr = String(matId || '');
+  const meta = lunarisMaterialsMap.get(idStr);
+  const name = meta?.enName || `Material #${idStr}`;
+  const iconName = meta?.icon || fallbackIcon || `UI_ItemIcon_${idStr}`;
+  const iconUrl = lunarisAsset('items', iconName);
+  const countHtml =
+    count !== undefined && count !== null && count !== ''
+      ? `<span>×${escapeHtml(Number(count).toLocaleString('es-AR'))}</span>`
+      : `<span>${escapeHtml(name)}</span>`;
+  return `
+    <button
+      type="button"
+      class="wiki-mat-chip"
+      data-material-id="${escapeHtml(idStr)}"
+      data-tooltip="${escapeHtml(name)}"
+      title="${escapeHtml(name)}"
+    >
+      <img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+      ${countHtml}
+    </button>
+  `;
+}
+
 function renderMaterialMapChips(matMap) {
   if (!matMap || typeof matMap !== 'object') return '';
   const chips = [];
   for (const [matId, count] of Object.entries(matMap)) {
     if (typeof count === 'number' || typeof count === 'string') {
-      const iconUrl = lunarisAsset('items', `UI_ItemIcon_${matId}`);
-      chips.push(`
-        <span class="wiki-mat-chip">
-          <img src="${escapeHtml(iconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
-          <span>×${escapeHtml(Number(count).toLocaleString('es-AR'))}</span>
-        </span>
-      `);
+      chips.push(renderMaterialChipHtml(matId, count));
     } else if (count && typeof count === 'object') {
       chips.push(renderMaterialMapChips(count));
     }
@@ -3282,20 +3313,24 @@ function renderLunarisEntry(entry, category) {
           <h4 class="wiki-section-title">Materiales de ascensión</h4>
           <div class="wiki-mat-chips">
             ${entry.ascension
-              .map(
-                (a) => `
-              <span class="wiki-mat-chip">
-                ${a.icon ? `<img src="${escapeHtml(lunarisAsset('items', a.icon))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
-                <span>×${escapeHtml(Number(a.count || 0).toLocaleString('es-AR'))}</span>
-              </span>
-            `
-              )
+              .map((a) => {
+                const m = String(a.icon || '').match(/UI_ItemIcon_(\d+)/);
+                const matId = a.id || (m ? m[1] : '');
+                if (matId) return renderMaterialChipHtml(matId, a.count, a.icon);
+                return `
+                  <span class="wiki-mat-chip">
+                    ${a.icon ? `<img src="${escapeHtml(lunarisAsset('items', a.icon))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                    <span>×${escapeHtml(Number(a.count || 0).toLocaleString('es-AR'))}</span>
+                  </span>
+                `;
+              })
               .join('')}
           </div>
         </section>
       `
       : '';
 
+    const wRarity = parseLunarisRarityClient(entry.qualityType);
     $('wiki-entry-content').innerHTML = `
       <article class="wiki-article-card">
         <div class="wiki-article-head">
@@ -3304,7 +3339,7 @@ function renderLunarisEntry(entry, category) {
             <h3>${escapeHtml(entry.name || 'Arma')}</h3>
             <div class="wiki-tag-list">
               <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
-              ${entry.qualityType ? `<span class="badge badge-archived">${escapeHtml(String(entry.qualityType))}★</span>` : ''}
+              ${wRarity ? `<span class="badge badge-archived">${wRarity}★</span>` : ''}
               ${entry.weaponType ? `<span class="badge badge-archived">${escapeHtml(entry.weaponType)}</span>` : ''}
             </div>
             ${entry.weaponDesc ? `<div class="wiki-rich-text muted">${formatLunarisRichText(entry.weaponDesc)}</div>` : ''}
@@ -3339,16 +3374,7 @@ function renderLunarisEntry(entry, category) {
         <section class="wiki-section">
           <h4 class="wiki-section-title">Recompensas / Drops</h4>
           <div class="wiki-mat-chips">
-            ${entry.rewards
-              .map(
-                (rid) => `
-              <span class="wiki-mat-chip">
-                <img src="${escapeHtml(lunarisAsset('items', `UI_ItemIcon_${rid}`))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
-                <span>#${escapeHtml(String(rid))}</span>
-              </span>
-            `
-              )
-              .join('')}
+            ${entry.rewards.map((rid) => renderMaterialChipHtml(rid, '')).join('')}
           </div>
         </section>
       `
@@ -3377,6 +3403,7 @@ function renderLunarisEntry(entry, category) {
 
   // 5. MATERIALES (esquema embebido de materiallist.json: enName, enDescription, enSources, icon, qualityType, type)
   const iconUrl = lunarisAsset('items', entry.icon);
+  const mRarity = parseLunarisRarityClient(entry.qualityType);
   const sources = Array.isArray(entry.enSources) ? entry.enSources.filter(Boolean) : [];
   const sourcesHtml = sources.length
     ? `
@@ -3397,7 +3424,7 @@ function renderLunarisEntry(entry, category) {
           <h3>${escapeHtml(entry.enName || entry.name || 'Material')}</h3>
           <div class="wiki-tag-list">
             <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
-            ${entry.qualityType ? `<span class="badge badge-archived">${escapeHtml(String(entry.qualityType))}★</span>` : ''}
+            ${mRarity ? `<span class="badge badge-archived">${mRarity}★</span>` : ''}
             ${entry.type ? `<span class="badge badge-archived">${escapeHtml(entry.type)}</span>` : ''}
           </div>
           ${entry.enDescription ? `<div class="wiki-rich-text muted">${formatLunarisRichText(entry.enDescription)}</div>` : ''}
@@ -3406,6 +3433,74 @@ function renderLunarisEntry(entry, category) {
       ${sourcesHtml}
     </article>
   `;
+}
+
+function renderMaterialDetailBody(mat) {
+  const iconUrl = lunarisAsset('items', mat.icon || `UI_ItemIcon_${mat.id}`);
+  const rarity = parseLunarisRarityClient(mat.qualityType);
+  const sources = Array.isArray(mat.enSources) ? mat.enSources.filter(Boolean) : [];
+
+  $('modal-material-title').textContent = mat.enName || mat.name || `Material #${mat.id}`;
+  $('modal-material-body').innerHTML = `
+    <div style="display:flex; flex-direction:column; gap:14px;">
+      <div class="wiki-article-head">
+        ${iconUrl ? `<img class="wiki-article-icon" style="width:74px; height:74px;" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+        <div class="wiki-article-title-wrap">
+          <div class="wiki-tag-list">
+            ${rarity ? `<span class="badge badge-archived">${rarity}★</span>` : ''}
+            ${mat.type ? `<span class="badge badge-archived">${escapeHtml(mat.type)}</span>` : ''}
+          </div>
+          ${mat.enDescription ? `<div class="wiki-rich-text">${formatLunarisRichText(mat.enDescription)}</div>` : ''}
+        </div>
+      </div>
+      ${
+        sources.length
+          ? `
+            <div class="wiki-section">
+              <h4 class="wiki-section-title">Cómo obtenerlo</h4>
+              <div class="wiki-item-list">
+                ${sources.map((s) => `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(s)}</div></div>`).join('')}
+              </div>
+            </div>
+          `
+          : ''
+      }
+    </div>
+  `;
+}
+
+async function openMaterialDetailModal(matId) {
+  const idStr = String(matId || '').trim();
+  if (!idStr) return;
+
+  const dialog = $('modal-material-detail');
+  if (lunarisMaterialsMap.has(idStr)) {
+    renderMaterialDetailBody(lunarisMaterialsMap.get(idStr));
+    dialog.showModal();
+    return;
+  }
+
+  $('modal-material-title').textContent = `Material #${idStr}`;
+  $('modal-material-body').innerHTML = `<div class="empty-state">Cargando detalle del material...</div>`;
+  dialog.showModal();
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      mode: 'lunaris_entry',
+      category: 'material',
+      item_id: idStr,
+      version: lunarisVersion
+    }
+  });
+
+  if (error || !data?.ok || !data.entry) {
+    const msg = await extractEdgeError(error, data);
+    $('modal-material-body').innerHTML = `<div class="empty-state">No se pudo cargar este material: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  lunarisMaterialsMap.set(idStr, data.entry);
+  renderMaterialDetailBody(data.entry);
 }
 
 async function openWikiEntry(entryPageId) {
@@ -3470,6 +3565,12 @@ async function openLunarisEntry(category, itemId) {
     return;
   }
 
+  if (data.materials_meta && typeof data.materials_meta === 'object') {
+    for (const [mid, m] of Object.entries(data.materials_meta)) {
+      lunarisMaterialsMap.set(String(mid), m);
+    }
+  }
+
   lunarisEntryCache.set(cacheKey, data.entry);
   renderLunarisEntry(data.entry, category);
 }
@@ -3528,6 +3629,11 @@ $('wiki-results-grid').addEventListener('click', (e) => {
 });
 
 $('wiki-entry-content').addEventListener('click', (e) => {
+  const matBtn = e.target.closest('[data-material-id]');
+  if (matBtn) {
+    openMaterialDetailModal(matBtn.dataset.materialId);
+    return;
+  }
   const tabBtn = e.target.closest('[data-char-tab]');
   if (!tabBtn) return;
   const target = tabBtn.dataset.charTab;

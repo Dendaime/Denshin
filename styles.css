@@ -2790,14 +2790,43 @@ body.has-wallpaper .wiki-article-card {
 }
 
 .wiki-mat-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 8px;
-  padding: 5px 9px;
+  padding: 5px 10px;
   font-size: 0.8rem;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.wiki-mat-chip:hover {
+  border-color: rgba(230, 194, 120, 0.72);
+  background: rgba(230, 194, 120, 0.12);
+  transform: translateY(-1px);
+}
+
+.wiki-mat-chip[data-tooltip]:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(9, 12, 20, 0.96);
+  color: #fff;
+  border: 1px solid rgba(230, 194, 120, 0.45);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 30;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
 }
 
 .wiki-mat-chip img {

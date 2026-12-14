@@ -173,6 +173,27 @@ Deno.serve(async (req: Request) => {
         return `${LUNARIS_API_BASE}/assets/${folder}/${clean}.webp`;
       };
 
+      const parseLunarisRarity = (raw: unknown): number | null => {
+        if (typeof raw === 'number' && raw >= 1 && raw <= 5) return raw;
+        const s = String(raw || '').toUpperCase();
+        if (s.includes('ORANGE') || s === '5') return 5;
+        if (s.includes('PURPLE') || s === '4') return 4;
+        if (s.includes('BLUE') || s === '3') return 3;
+        if (s.includes('GREEN') || s === '2') return 2;
+        if (s.includes('WHITE') || s === '1') return 1;
+        return null;
+      };
+
+      const mapWeaponIconName = (raw: unknown): string => {
+        const s = String(raw || '').toUpperCase();
+        if (s.includes('SWORD')) return 'sword';
+        if (s.includes('CLAYMORE')) return 'claymore';
+        if (s.includes('POLE')) return 'polearm';
+        if (s.includes('CATALYST')) return 'catalyst';
+        if (s.includes('BOW')) return 'bow';
+        return '';
+      };
+
       const listFiles: Record<string, { file: string; cat: string; label: string; prio: number }> = {
         char: { file: 'charlist.json', cat: 'char', label: 'Personaje', prio: 0 },
         weapon: { file: 'weaponlist.json', cat: 'weapon', label: 'Arma', prio: 1 },
@@ -209,13 +230,15 @@ Deno.serve(async (req: Request) => {
           const weaponType = String(val.weaponType || val.weapon || '');
 
           if (cat === 'char') {
-            card_url = buildAssetUrl('gachaicon', val.GachaImg || val.CardImg);
-            icon_url = card_url || buildAssetUrl('avatarcard', val.CardImg);
+            // CardImg = UI_Gacha_AvatarIcon_<X> (vive en assets/gachaicon/)
+            card_url = buildAssetUrl('gachaicon', val.CardImg);
+            icon_url = card_url || buildAssetUrl('gachaimg', val.GachaImg);
             if (element && element !== 'None') {
               element_icon = buildAssetUrl('icons', element.toLowerCase());
             }
-            if (weaponType) {
-              weapon_icon = buildAssetUrl('icons', weaponType.toLowerCase());
+            const wIcon = mapWeaponIconName(weaponType);
+            if (wIcon) {
+              weapon_icon = buildAssetUrl('icons', wIcon);
             }
           } else if (cat === 'weapon') {
             icon_url = buildAssetUrl('weaponicon', val.weaponIcon || val.icon);
@@ -227,7 +250,6 @@ Deno.serve(async (req: Request) => {
             icon_url = buildAssetUrl('items', val.icon);
           }
 
-          const rawRarity = Number(val.qualityType || val.rank || val.rarity || 0);
           out.push({
             id: String(val.id || val.setId || idKey),
             name,
@@ -239,7 +261,7 @@ Deno.serve(async (req: Request) => {
             category_label: label,
             element,
             weapon_type: weaponType,
-            rarity: rawRarity >= 1 && rawRarity <= 5 ? rawRarity : null,
+            rarity: parseLunarisRarity(val.qualityType || val.rank || val.rarity),
             prio
           });
         };
@@ -379,25 +401,55 @@ Deno.serve(async (req: Request) => {
 
       const candidateVersions = Array.from(new Set([baseVer, '7.3.0', '7.3.50', '7.2.0']));
 
-      // Materiales no tienen archivo individual: su detalle completo vive en materiallist.json
-      if (cat === 'material') {
+      const loadMaterialList = async (): Promise<Record<string, Record<string, unknown>> | null> => {
         for (const ver of candidateVersions) {
           try {
             const res = await fetch(`${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/materiallist.json`);
-            if (!res.ok) continue;
-            const map = await res.json();
-            if (map && typeof map === 'object' && map[id]) {
-              return jsonResponse({
-                ok: true,
-                mode: 'lunaris_entry',
-                version: ver,
-                category: cat,
-                entry: { id, ...map[id] }
-              });
-            }
+            if (res.ok) return await res.json();
           } catch {
             // probar siguiente versión
           }
+        }
+        return null;
+      };
+
+      const collectMaterialIds = (obj: unknown, bag: Set<string>) => {
+        if (!obj || typeof obj !== 'object') return;
+        if (Array.isArray(obj)) {
+          for (const item of obj) {
+            if (typeof item === 'number' || (typeof item === 'string' && /^\d+$/.test(item))) {
+              bag.add(String(item));
+            } else if (item && typeof item === 'object') {
+              const rec = item as Record<string, unknown>;
+              if (typeof rec.icon === 'string') {
+                const m = rec.icon.match(/UI_ItemIcon_(\d+)/);
+                if (m) bag.add(m[1]);
+              }
+              if (rec.id && /^\d+$/.test(String(rec.id))) bag.add(String(rec.id));
+            }
+          }
+          return;
+        }
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          if (/^\d+$/.test(k) && (typeof v === 'number' || typeof v === 'string')) {
+            bag.add(k);
+          } else if (v && typeof v === 'object') {
+            collectMaterialIds(v, bag);
+          }
+        }
+      };
+
+      // Materiales no tienen archivo individual: su detalle completo vive en materiallist.json
+      if (cat === 'material') {
+        const map = await loadMaterialList();
+        if (map && map[id]) {
+          return jsonResponse({
+            ok: true,
+            mode: 'lunaris_entry',
+            version: baseVer,
+            category: cat,
+            entry: { id, ...map[id] }
+          });
         }
         return jsonResponse({
           ok: false,
@@ -412,12 +464,46 @@ Deno.serve(async (req: Request) => {
           );
           if (!res.ok) continue;
           const entry = await res.json();
+
+          // Adjuntar metadata de materiales referenciados (para tooltips + ventana flotante)
+          const matIds = new Set<string>();
+          if (cat === 'char') {
+            collectMaterialIds(entry?.ascension, matIds);
+            collectMaterialIds(entry?.skills?.leveling, matIds);
+          } else if (cat === 'weapon') {
+            collectMaterialIds(entry?.ascension, matIds);
+          } else if (cat === 'monster') {
+            collectMaterialIds(entry?.rewards, matIds);
+          }
+
+          const materials_meta: Record<string, Record<string, unknown>> = {};
+          if (matIds.size > 0) {
+            const matList = await loadMaterialList();
+            if (matList) {
+              for (const mid of matIds) {
+                const m = matList[mid];
+                if (m) {
+                  materials_meta[mid] = {
+                    id: mid,
+                    enName: m.enName || m.name || `Material #${mid}`,
+                    enDescription: m.enDescription || '',
+                    enSources: Array.isArray(m.enSources) ? m.enSources : [],
+                    type: m.type || '',
+                    qualityType: m.qualityType || null,
+                    icon: m.icon || `UI_ItemIcon_${mid}`
+                  };
+                }
+              }
+            }
+          }
+
           return jsonResponse({
             ok: true,
             mode: 'lunaris_entry',
             version: ver,
             category: cat,
-            entry
+            entry,
+            materials_meta
           });
         } catch {
           // probar siguiente versión

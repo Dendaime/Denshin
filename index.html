@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -670,9 +670,20 @@
     </div>
   </dialog>
 
+  <!-- MODAL FLOTANTE: DETALLE DE MATERIAL (ENCICLOPEDIA) -->
+  <dialog id="modal-material-detail" class="modal">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 id="modal-material-title">Material</h3>
+        <button type="button" class="btn-icon" data-close-modal="modal-material-detail" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="modal-material-body"></div>
+    </div>
+  </dialog>
+
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=24"></script>
+  <script type="module" src="./app.js?v=25"></script>
 </body>
 </html>
