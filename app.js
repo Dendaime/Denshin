@@ -423,8 +423,8 @@ function renderUnifiedAccountCard(acc) {
         </span>
       </div>
 
-      <!-- RECURSOS EN MANO + BOTÓN DESTINO ENTRELAZADO OFICIAL (+) -->
-      <div class="resources-card-box">
+      <!-- TARJETA UNIFICADA: DESEOS EN MANO + PITY -->
+      <div class="wishes-pity-panel">
         <div class="resources-card-top">
           <div>
             <div class="small muted">Deseos en mano</div>
@@ -454,9 +454,22 @@ function renderUnifiedAccountCard(acc) {
           <span class="currency-chip">${renderAssetIcon('intertwined_fate')}Entrelaz.: <strong>${acc.intertwined_fates ?? 0}</strong></span>
           <span class="currency-chip">${renderAssetIcon('acquaint_fate')}Destin.: <strong>${acc.acquaint_fates ?? 0}</strong></span>
         </div>
+
+        <div class="wishes-pity-divider"></div>
+
+        <div class="pity-list pity-list-embedded">
+          ${renderPityRow('Promocional', acc.char_pity, 90, charBadges, acc.char_last_5star)}
+          ${renderPityRow('Armas', acc.weapon_pity, 80, weaponBadges, acc.weapon_last_5star)}
+          ${renderPityRow('Permanente', acc.standard_pity, 90, '', acc.standard_last_5star)}
+          ${
+            acc.chronicled_pity !== null && acc.chronicled_pity !== undefined
+              ? renderPityRow('Recopilatorio', acc.chronicled_pity, 90, '', acc.chronicled_last_5star)
+              : ''
+          }
+        </div>
       </div>
 
-      <!-- RESINA Y ESTADO HOYOLAB -->
+      <!-- TARJETA DE RESINA -->
       ${
         liveResin
           ? `
@@ -473,44 +486,13 @@ function renderUnifiedAccountCard(acc) {
             <span>Encargos: <strong>${note.finished_task_num ?? 0}/${note.total_task_num ?? 4}</strong></span>
           </div>
         </div>
-
-        <div class="dash-mini-grid">
-          <div class="dash-mini-item">
-            <span class="muted">Jefes sem.</span>
-            <strong>${note.remain_resin_discount_num ?? 0}/${note.resin_discount_num_limit ?? 3}</strong>
-          </div>
-          <div class="dash-mini-item">
-            <span class="muted">Tetera</span>
-            <strong>${note.current_home_coin ?? 0}/${note.max_home_coin ?? 2400}</strong>
-          </div>
-          <div class="dash-mini-item">
-            <span class="muted">Expediciones</span>
-            <strong>${note.current_expedition_num ?? 0}/${note.max_expedition_num ?? 5}</strong>
-          </div>
-          <div class="dash-mini-item">
-            <span class="muted">Abismo</span>
-            <strong>${escapeHtml(stats?.spiral_abyss || '—')}</strong>
-          </div>
-        </div>
       `
           : snap?.daily_note_error
             ? `<div class="dash-empty-note">Notas en tiempo real no disponibles (${escapeHtml(snap.daily_note_error)}). Activalas en HoYoLAB → Diario de batalla → Ajustes.</div>`
             : hasCreds && acc.uid
-              ? `<div class="dash-empty-note">Tocá <strong>↻ Estado</strong> abajo para traer tu resina, encargos y estadísticas de HoYoLAB.</div>`
+              ? `<div class="dash-empty-note">Tocá <strong>↻ Sincronizar</strong> abajo para traer tu resina y personajes de HoYoLAB.</div>`
               : ''
       }
-
-      <!-- PITY Y ÚLTIMOS 5★ POR BANNER -->
-      <div class="pity-list">
-        ${renderPityRow('Promocional', acc.char_pity, 90, charBadges, acc.char_last_5star)}
-        ${renderPityRow('Armas', acc.weapon_pity, 80, weaponBadges, acc.weapon_last_5star)}
-        ${renderPityRow('Permanente', acc.standard_pity, 90, '', acc.standard_last_5star)}
-        ${
-          acc.chronicled_pity !== null && acc.chronicled_pity !== undefined
-            ? renderPityRow('Recopilatorio', acc.chronicled_pity, 90, '', acc.chronicled_last_5star)
-            : ''
-        }
-      </div>
 
       <div class="card-actions">
         <button class="btn btn-secondary btn-sm" data-edit-account="${acc.id}">Editar</button>
@@ -519,10 +501,7 @@ function renderUnifiedAccountCard(acc) {
         </button>
         ${
           hasCreds && acc.uid
-            ? `
-          <button class="btn btn-primary btn-sm" data-sync-dashboard="${acc.id}">↻ Estado</button>
-          <button class="btn btn-secondary btn-sm" data-sync-hoyolab="${acc.id}">↻ Personajes</button>
-        `
+            ? `<button class="btn btn-primary btn-sm" data-sync-all="${acc.id}">↻ Sincronizar</button>`
             : ''
         }
       </div>
@@ -545,11 +524,8 @@ $('general-cards').addEventListener('click', (e) => {
   const credsBtn = e.target.closest('[data-hoyolab-creds]');
   if (credsBtn) return openHoyolabModal(credsBtn.dataset.hoyolabCreds);
 
-  const dashBtn = e.target.closest('[data-sync-dashboard]');
-  if (dashBtn) return syncAccountWithHoyolab(dashBtn.dataset.syncDashboard, dashBtn, 'dashboard');
-
-  const syncBtn = e.target.closest('[data-sync-hoyolab]');
-  if (syncBtn) return syncAccountWithHoyolab(syncBtn.dataset.syncHoyolab, syncBtn, 'roster');
+  const syncAllBtn = e.target.closest('[data-sync-all]');
+  if (syncAllBtn) return syncAccountAll(syncAllBtn.dataset.syncAll, syncAllBtn);
 });
 
 // ============================================================================
@@ -741,11 +717,72 @@ async function syncAccountWithHoyolab(accountId, btnEl, mode = 'roster') {
   }
 
   if (mode === 'dashboard') {
-    showToast('Dashboard actualizado desde HoYoLAB');
+    showToast('Estado actualizado desde HoYoLAB');
   } else {
     showToast(`Sincronizado: ${data.synced_count} personajes actualizados`);
   }
   await loadAllData();
+}
+
+async function extractInvokeError(data, error) {
+  if (data?.error) return data.error;
+  if (!error) return null;
+  let msg = error.message || 'Error desconocido';
+  if (error.context && typeof error.context.json === 'function') {
+    try {
+      const body = await error.context.json();
+      if (body?.error) msg = body.error;
+    } catch {
+      // ignorar si no es JSON
+    }
+  }
+  return msg;
+}
+
+async function syncAccountAll(accountId, btnEl) {
+  const originalText = btnEl.textContent;
+  btnEl.disabled = true;
+  btnEl.textContent = 'Sincronizando...';
+
+  const errors = [];
+  let syncedChars = null;
+
+  // 1. Estado (resina, encargos y estadísticas)
+  const dashRes = await supabase.functions.invoke('hoyolab-sync', {
+    body: { account_id: accountId, mode: 'dashboard' }
+  });
+  const dashErr = await extractInvokeError(dashRes.data, dashRes.error);
+  if (dashErr) errors.push(`Estado: ${dashErr}`);
+
+  // Pausa breve de cortesía entre peticiones
+  await new Promise((r) => setTimeout(r, 400));
+
+  // 2. Personajes y constelaciones
+  const rosterRes = await supabase.functions.invoke('hoyolab-sync', {
+    body: { account_id: accountId, mode: 'roster' }
+  });
+  const rosterErr = await extractInvokeError(rosterRes.data, rosterRes.error);
+  if (rosterErr) errors.push(`Personajes: ${rosterErr}`);
+  else if (typeof rosterRes.data?.synced_count === 'number') {
+    syncedChars = rosterRes.data.synced_count;
+  }
+
+  btnEl.disabled = false;
+  btnEl.textContent = originalText;
+
+  await loadAllData();
+
+  if (errors.length === 2) {
+    showToast(`Error al sincronizar: ${errors[0]}`);
+  } else if (errors.length === 1) {
+    showToast(`Sincronizado parcialmente (${errors[0]})`);
+  } else {
+    showToast(
+      syncedChars !== null
+        ? `Sincronizado · Resina y ${syncedChars} personajes actualizados`
+        : 'Sincronizado correctamente desde HoYoLAB'
+    );
+  }
 }
 
 // ============================================================================

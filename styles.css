@@ -2234,3 +2234,36 @@ body.has-wallpaper .empty-state {
   -webkit-backdrop-filter: blur(10px);
   color: #d6dff2;
 }
+
+/* ========================================================================== */
+/* PANEL UNIFICADO: DESEOS EN MANO + PITY                                     */
+/* ========================================================================== */
+.wishes-pity-panel {
+  background: var(--bg-elevated);
+  border: 1px solid rgba(230, 194, 120, 0.24);
+  border-radius: var(--radius-sm);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body.has-wallpaper .wishes-pity-panel {
+  background: rgba(13, 17, 27, 0.76);
+}
+
+.wishes-pity-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 2px 0;
+}
+
+.pity-list-embedded {
+  gap: 8px;
+}
+
+.pity-list-embedded .pity-row {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 8px 10px;
+}
