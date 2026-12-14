@@ -2517,9 +2517,28 @@ async function openWikiEntry(entryPageId) {
   renderWikiEntryPage(data.page);
 }
 
-function ensureWikiInitialized() {
+async function ensureWikiInitialized() {
   if (wikiInitialized) return;
   wikiInitialized = true;
+
+  try {
+    const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+      body: { mode: 'wiki_menus' }
+    });
+    if (!error && data?.ok && Array.isArray(data.menus) && data.menus.length > 0) {
+      const pillsEl = $('wiki-category-pills');
+      pillsEl.innerHTML = data.menus
+        .map(
+          (m, i) =>
+            `<button type="button" class="pill ${i === 0 ? 'active' : ''}" data-wiki-menu="${escapeHtml(m.id)}">${escapeHtml(m.name)}</button>`
+        )
+        .join('');
+      wikiActiveMenuId = data.menus[0].id;
+    }
+  } catch {
+    // Fallback a las categorías por defecto si get_menus falla
+  }
+
   runWikiSearch({ menu_id: wikiActiveMenuId });
 }
 

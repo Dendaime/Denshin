@@ -27,6 +27,8 @@ const HOYOWIKI_SEARCH_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/search';
 const HOYOWIKI_ENTRY_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/entry_page';
+const HOYOWIKI_MENUS_URL =
+  'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_menus';
 const HOYOLAB_COLLECTION_URL =
   'https://bbs-api-os.hoyolab.com/community/post/wapi/getCollectionPostList';
 const HOYOLAB_SEARCH_URL =
@@ -111,6 +113,28 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO WIKI_MENUS: Categorías oficiales reales de HoYoWiki (público)
+    // ------------------------------------------------------------------------
+    if (mode === 'wiki_menus') {
+      const res = await fetch(HOYOWIKI_MENUS_URL, {
+        method: 'GET',
+        headers: {
+          'x-rpc-language': 'es-es',
+          'Referer': 'https://wiki.hoyolab.com/',
+          'Origin': 'https://wiki.hoyolab.com'
+        }
+      });
+      const json = await res.json();
+      if (json.retcode !== 0 || !Array.isArray(json?.data?.menus)) {
+        return jsonResponse({ ok: false, error: `HoYoWiki menus retcode ${json.retcode}` });
+      }
+      const menus = json.data.menus
+        .filter((m: { id?: string; name?: string }) => m.id && m.name)
+        .map((m: { id: string; name: string }) => ({ id: String(m.id), name: String(m.name) }));
+      return jsonResponse({ ok: true, mode: 'wiki_menus', menus });
     }
 
     // ------------------------------------------------------------------------
