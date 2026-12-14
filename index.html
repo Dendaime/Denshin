@@ -13,7 +13,7 @@
   <link rel="icon" href="./icons/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="./icons/favicon-32.png?v=2" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="./styles.css?v=17" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -65,6 +65,7 @@
           <button class="nav-tab" data-module="history">Historial</button>
           <button class="nav-tab" data-module="diary">Diario</button>
           <button class="nav-tab" data-module="wiki">Enciclopedia</button>
+          <button class="nav-tab" data-module="tc">Theorycrafting</button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -288,6 +289,133 @@
           <div id="wiki-entry-content" class="wiki-entry-content"></div>
         </div>
       </section>
+
+      <!-- ================================================================ -->
+      <!-- THEORYCRAFTING: OPTIMIZER · GC SIM · KQM                         -->
+      <!-- ================================================================ -->
+      <section id="module-tc" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Theorycrafting</h2>
+            <p class="muted">
+              Evaluá y optimizá tus builds reales de HoYoLAB, explorá equipos y rotaciones de GC SIM y consultá guías de KeqingMains.
+            </p>
+          </div>
+        </div>
+
+        <div class="tc-tabs" role="tablist" aria-label="Herramientas de Theorycrafting">
+          <button type="button" class="tc-tab-btn active" data-tc-tab="optimizer">Optimizer</button>
+          <button type="button" class="tc-tab-btn" data-tc-tab="gcsim">GC SIM</button>
+          <button type="button" class="tc-tab-btn" data-tc-tab="kqm">KQM</button>
+        </div>
+
+        <!-- PESTAÑA 1: OPTIMIZER (HoYoLAB Builds + Evaluación + Optimización + GOOD) -->
+        <div id="tc-panel-optimizer" class="tc-panel">
+          <div class="wiki-toolbar tc-toolbar">
+            <div class="tc-controls-row">
+              <select id="tc-opt-account" class="input-sm" aria-label="Cuenta"></select>
+              <button type="button" id="btn-tc-load-builds" class="btn btn-primary btn-sm">↻ Leer builds de HoYoLAB</button>
+              <button type="button" id="btn-tc-export-good" class="btn btn-secondary btn-sm">Exportar GOOD (.json)</button>
+              <label class="btn btn-ghost btn-sm" style="cursor:pointer;">
+                Importar GOOD
+                <input id="tc-import-good-file" type="file" accept=".json,application/json" class="hidden" />
+              </label>
+            </div>
+
+            <div class="tc-controls-row">
+              <select id="tc-opt-char" class="input-sm" aria-label="Personaje" style="min-width:190px;">
+                <option value="">Cargá tus builds para elegir personaje...</option>
+              </select>
+              <select id="tc-opt-scaling" class="input-sm" aria-label="Escalado principal">
+                <option value="atk">Escalado: ATQ</option>
+                <option value="hp">Escalado: HP</option>
+                <option value="def">Escalado: DEF</option>
+                <option value="em">Escalado: Maestría Elemental</option>
+              </select>
+              <select id="tc-opt-reaction" class="input-sm" aria-label="Reacción">
+                <option value="none">Sin reacción amplificadora</option>
+                <option value="amp">Vaporizado / Derretido</option>
+                <option value="quicken">Agravado / Propagado</option>
+              </select>
+              <input id="tc-opt-min-er" type="number" class="input-sm" style="width:125px;" min="100" max="320" step="5" value="100" placeholder="ER mín %" title="Recarga de Energía mínima (%)" />
+              <button type="button" id="btn-tc-run-opt" class="btn btn-primary btn-sm">Optimizar artefactos</button>
+            </div>
+
+            <div id="tc-opt-status" class="small muted">
+              Tocá <strong>↻ Leer builds de HoYoLAB</strong> para traer las armas y artefactos equipados de tu cuenta (100% solo lectura).
+            </div>
+          </div>
+
+          <div id="tc-opt-output"></div>
+        </div>
+
+        <!-- PESTAÑA 2: GC SIM (db.kqm.gg — Equipos, DPS y Rotaciones) -->
+        <div id="tc-panel-gcsim" class="tc-panel hidden">
+          <div id="tc-gcsim-browse">
+            <form id="tc-gcsim-form" class="wiki-toolbar tc-toolbar">
+              <div class="wiki-search-row">
+                <input
+                  id="tc-gcsim-search"
+                  type="search"
+                  class="input-sm"
+                  style="flex:1;"
+                  placeholder="Filtrar por personajes en inglés separados por coma (ej: furina o furina, neuvillette)"
+                />
+                <select id="tc-gcsim-sort" class="input-sm" aria-label="Ordenar simulaciones">
+                  <option value="dps">Mayor DPS</option>
+                  <option value="recent">Más recientes</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
+              </div>
+              <div class="tc-controls-row">
+                <select id="tc-gcsim-account" class="input-sm" aria-label="Cuenta para cruzar roster"></select>
+                <label class="checkbox-inline">
+                  <input id="tc-gcsim-owned-only" type="checkbox" />
+                  <span>Solo equipos que puedo armar con esta cuenta</span>
+                </label>
+                <span id="tc-gcsim-count" class="small muted"></span>
+              </div>
+            </form>
+
+            <div id="tc-gcsim-grid" class="tc-teams-grid"></div>
+          </div>
+
+          <div id="tc-gcsim-detail-view" class="hidden">
+            <div class="wiki-entry-nav">
+              <button type="button" id="btn-tc-gcsim-back" class="btn btn-secondary btn-sm">← Volver a equipos</button>
+            </div>
+            <div id="tc-gcsim-detail-content"></div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: KQM (KeqingMains Quick Guides dentro de Denshin) -->
+        <div id="tc-panel-kqm" class="tc-panel hidden">
+          <div id="tc-kqm-browse">
+            <div class="wiki-toolbar tc-toolbar">
+              <div class="wiki-search-row">
+                <input
+                  id="tc-kqm-search"
+                  type="search"
+                  class="input-sm"
+                  style="flex:1;"
+                  placeholder="Buscar guía de KeqingMains (ej: Furina, Arlecchino, Hu Tao, Zhongli...)"
+                />
+              </div>
+              <span id="tc-kqm-meta" class="small muted">Quick Guides oficiales de KeqingMains (EN)</span>
+            </div>
+
+            <div id="tc-kqm-grid" class="wiki-results-grid"></div>
+          </div>
+
+          <div id="tc-kqm-reader-view" class="hidden">
+            <div class="wiki-entry-nav" style="display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+              <button type="button" id="btn-tc-kqm-back" class="btn btn-secondary btn-sm">← Volver a guías</button>
+              <span id="tc-kqm-reader-meta" class="small muted"></span>
+            </div>
+            <div id="tc-kqm-reader-content"></div>
+          </div>
+        </div>
+      </section>
     </main>
 
     <!-- BARRA DE NAVEGACIÓN INFERIOR PARA MÓVILES (iPhone 16 Pro Max / iOS / Android) -->
@@ -311,6 +439,10 @@
       <button class="mobile-nav-item" data-module="wiki">
         <span class="mobile-nav-icon">▤</span>
         <span>Enciclopedia</span>
+      </button>
+      <button class="mobile-nav-item" data-module="tc">
+        <span class="mobile-nav-icon">⚙</span>
+        <span>TC</span>
       </button>
     </nav>
   </div>
@@ -686,6 +818,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=25"></script>
+  <script type="module" src="./app.js?v=26"></script>
 </body>
 </html>

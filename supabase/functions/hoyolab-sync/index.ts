@@ -97,6 +97,7 @@ Deno.serve(async (req: Request) => {
       account_id,
       mode = 'roster',
       avatar_id,
+      avatar_ids,
       month = 0,
       collection_id,
       keyword,
@@ -104,7 +105,13 @@ Deno.serve(async (req: Request) => {
       entry_page_id,
       category,
       item_id,
-      version
+      version,
+      characters,
+      sort = 'dps',
+      limit = 24,
+      skip = 0,
+      sim_id,
+      slug
     } = await req.json();
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -117,6 +124,196 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO GCSIM_SEARCH: Base de datos oficial de equipos gcsim (db.kqm.gg)
+    // ------------------------------------------------------------------------
+    if (mode === 'gcsim_search') {
+      const charList: string[] = Array.isArray(characters)
+        ? characters.map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+        : String(keyword || '')
+            .split(',')
+            .map((c) => c.trim().toLowerCase().replace(/\s+/g, ''))
+            .filter(Boolean);
+
+      const queryObj: Record<string, unknown> = {};
+      if (charList.length === 1) {
+        queryObj['summary.char_names'] = charList[0];
+      } else if (charList.length > 1) {
+        queryObj['$and'] = charList.map((c) => ({ 'summary.char_names': c }));
+      }
+
+      const sortObj =
+        sort === 'recent'
+          ? { create_date: -1 }
+          : { 'summary.mean_dps_per_target': -1 };
+
+      const qPayload = {
+        query: queryObj,
+        sort: sortObj,
+        limit: Math.min(50, Math.max(1, Number(limit) || 24)),
+        skip: Math.max(0, Number(skip) || 0)
+      };
+
+      const url = `https://db.kqm.gg/api/db?q=${encodeURIComponent(JSON.stringify(qPayload))}`;
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      });
+
+      if (!res.ok) {
+        return jsonResponse({
+          ok: false,
+          error: `db.kqm.gg respondió HTTP ${res.status}.`
+        });
+      }
+
+      const json = await res.json();
+      const rawList = Array.isArray(json?.data) ? json.data : [];
+      const teams = rawList.map((item: Record<string, unknown>) => {
+        const s = (item.summary || {}) as Record<string, unknown>;
+        const dur = (s.sim_duration || {}) as Record<string, unknown>;
+        return {
+          id: String(item._id || ''),
+          description: String(item.description || ''),
+          submitter: String(item.submitter || ''),
+          create_date: item.create_date || null,
+          char_names: Array.isArray(s.char_names) ? s.char_names : [],
+          mean_dps_per_target: Number(s.mean_dps_per_target || 0),
+          target_count: Number(s.target_count || 1),
+          duration_mean: Number(dur.mean || 0),
+          team: Array.isArray(s.team) ? s.team : [],
+          config: String(item.config || '')
+        };
+      });
+
+      return jsonResponse({ ok: true, mode: 'gcsim_search', teams });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO GCSIM_DETAIL: Resultado completo de una simulación en db.kqm.gg
+    // ------------------------------------------------------------------------
+    if (mode === 'gcsim_detail') {
+      const id = String(sim_id || '').trim();
+      if (!id) {
+        return jsonResponse({ ok: false, error: 'Falta sim_id.' });
+      }
+      const res = await fetch(`https://db.kqm.gg/api/share/db/${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      });
+      if (!res.ok) {
+        return jsonResponse({ ok: false, error: `db.kqm.gg devolvió HTTP ${res.status} para ${id}.` });
+      }
+      const data = await res.json();
+      const stats = data?.statistics || {};
+      return jsonResponse({
+        ok: true,
+        mode: 'gcsim_detail',
+        detail: {
+          id,
+          sim_version: data?.sim_version || '',
+          config_file: data?.config_file || '',
+          character_details: Array.isArray(data?.character_details) ? data.character_details : [],
+          statistics: {
+            iterations: stats.iterations || 0,
+            duration: stats.duration || null,
+            dps: stats.dps || null,
+            character_dps: Array.isArray(stats.character_dps) ? stats.character_dps : [],
+            element_dps: stats.element_dps || {},
+            field_time: Array.isArray(stats.field_time) ? stats.field_time : []
+          }
+        }
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO KQM_LIST: Índice de Quick Guides oficiales desde keqingmains.com
+    // ------------------------------------------------------------------------
+    if (mode === 'kqm_list') {
+      const res = await fetch('https://keqingmains.com/wp-sitemap-posts-quick-guides-1.xml', {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+        }
+      });
+      if (!res.ok) {
+        return jsonResponse({ ok: false, error: `KQM sitemap devolvió HTTP ${res.status}.` });
+      }
+      const xml = await res.text();
+      const locRegex = /<loc>(https:\/\/keqingmains\.com\/q\/([^/<]+)\/?)<\/loc>/gi;
+      const guides: Array<{ slug: string; name: string; url: string }> = [];
+      const seen = new Set<string>();
+      let m: RegExpExecArray | null;
+      while ((m = locRegex.exec(xml)) !== null) {
+        const fullUrl = m[1];
+        const rawSlug = m[2];
+        if (seen.has(rawSlug)) continue;
+        seen.add(rawSlug);
+        const cleanName = rawSlug
+          .replace(/-quickguide$/i, '')
+          .split('-')
+          .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+          .join(' ');
+        guides.push({ slug: rawSlug, name: cleanName, url: fullUrl });
+      }
+      guides.sort((a, b) => a.name.localeCompare(b.name));
+      return jsonResponse({ ok: true, mode: 'kqm_list', guides });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO KQM_GUIDE: Lectura de Quick Guide de KeqingMains dentro de Denshin
+    // ------------------------------------------------------------------------
+    if (mode === 'kqm_guide') {
+      const rawSlug = String(slug || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!rawSlug) {
+        return jsonResponse({ ok: false, error: 'Falta slug de guía KQM.' });
+      }
+      const guideUrl = `https://keqingmains.com/q/${rawSlug}/`;
+      const res = await fetch(guideUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+        }
+      });
+      if (!res.ok) {
+        return jsonResponse({ ok: false, error: `KQM devolvió HTTP ${res.status} para ${rawSlug}.` });
+      }
+      const html = await res.text();
+      const titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || html.match(/<title>([\s\S]*?)<\/title>/i);
+      const title = (titleMatch ? titleMatch[1] : rawSlug).replace(/<[^>]+>/g, '').trim();
+
+      // Extraer contenido principal de <div class="entry-content..."> o <article>
+      let bodyHtml = '';
+      const entryIdx = html.search(/<div[^>]+class="[^"]*entry-content[^"]*"[^>]*>/i);
+      if (entryIdx >= 0) {
+        const afterEntry = html.slice(entryIdx);
+        const endArticle = afterEntry.search(/<\/article>/i);
+        bodyHtml = endArticle > 0 ? afterEntry.slice(0, endArticle) : afterEntry.slice(0, 120000);
+      } else {
+        const artMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
+        bodyHtml = artMatch ? artMatch[1] : '';
+      }
+
+      // Limpiar scripts, estilos, iframes y formularios del HTML antes de enviarlo
+      bodyHtml = bodyHtml
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+        .replace(/<form[\s\S]*?<\/form>/gi, '')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, '');
+
+      return jsonResponse({
+        ok: true,
+        mode: 'kqm_guide',
+        slug: rawSlug,
+        title,
+        url: guideUrl,
+        html: bodyHtml
+      });
     }
 
     // ------------------------------------------------------------------------
@@ -999,6 +1196,67 @@ Deno.serve(async (req: Request) => {
         mode: 'character_detail',
         detail: detailJson.data.list[0],
         property_map: detailJson.data.property_map || {}
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO ACCOUNT_BUILDS: Lee builds equipadas en lotes seguros de 8 (solo lectura manual)
+    // ------------------------------------------------------------------------
+    if (mode === 'account_builds') {
+      let ids: number[] = Array.isArray(avatar_ids)
+        ? avatar_ids.map((x: unknown) => Number(x)).filter((n: number) => Number.isFinite(n) && n > 0)
+        : [];
+
+      // Si no se pasaron IDs explícitos, obtener la lista actual de personajes de HoYoLAB
+      if (ids.length === 0) {
+        const listRes = await fetch(`${BASE_URL}/character/list`, {
+          method: 'POST',
+          headers: buildHoyoHeaders(cookieHeader),
+          body: JSON.stringify({ role_id: roleId, server })
+        });
+        const listJson = await listRes.json();
+        if (listJson.retcode !== 0 || !Array.isArray(listJson.data?.list)) {
+          return jsonResponse({
+            ok: false,
+            error: `HoYoLAB respondió retcode ${listJson.retcode}: ${listJson.message || 'No se pudo leer la lista'}`
+          });
+        }
+        ids = listJson.data.list.map((c: { id: number }) => Number(c.id)).filter(Boolean);
+      }
+
+      const builds: unknown[] = [];
+      let propertyMap: Record<string, unknown> = {};
+      const chunkSize = 8;
+
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        const chunk = ids.slice(i, i + chunkSize);
+        const detailRes = await fetch(`${BASE_URL}/character/detail`, {
+          method: 'POST',
+          headers: buildHoyoHeaders(cookieHeader),
+          body: JSON.stringify({
+            role_id: roleId,
+            server,
+            character_ids: chunk
+          })
+        });
+        const detailJson = await detailRes.json();
+        if (detailJson.retcode === 0 && Array.isArray(detailJson.data?.list)) {
+          builds.push(...detailJson.data.list);
+          if (detailJson.data.property_map) {
+            propertyMap = { ...propertyMap, ...detailJson.data.property_map };
+          }
+        }
+        if (i + chunkSize < ids.length) {
+          await new Promise((r) => setTimeout(r, 220));
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        mode: 'account_builds',
+        count: builds.length,
+        builds,
+        property_map: propertyMap
       });
     }
 

@@ -284,12 +284,15 @@ function switchModule(mod) {
   $('module-diary').classList.toggle('hidden', mod !== 'diary');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
   $('module-wiki').classList.toggle('hidden', mod !== 'wiki');
+  $('module-tc').classList.toggle('hidden', mod !== 'tc');
   if (mod === 'history') {
     renderHistoryModule();
   } else if (mod === 'diary') {
     renderDiaryModule();
   } else if (mod === 'wiki') {
     ensureWikiInitialized();
+  } else if (mod === 'tc') {
+    ensureTcInitialized();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -3645,4 +3648,1140 @@ $('wiki-entry-content').addEventListener('click', (e) => {
 $('btn-wiki-back').addEventListener('click', () => {
   $('wiki-entry-view').classList.add('hidden');
   $('wiki-browse-view').classList.remove('hidden');
+});
+
+// ============================================================================
+// MÓDULO THEORYCRAFTING: OPTIMIZER · GC SIM · KQM
+// ============================================================================
+const tcState = {
+  initialized: false,
+  activeTab: 'optimizer',
+  buildsByAccount: new Map(), // accountId -> { builds, property_map }
+  importedGoodArtifacts: [],
+  gcsimLoaded: false,
+  gcsimTeams: [],
+  gcsimDetailCache: new Map(),
+  kqmLoaded: false,
+  kqmGuides: [],
+  kqmGuideCache: new Map()
+};
+
+const HOYO_PROP_MAP = {
+  2: { key: 'hp', label: 'HP', pct: false },
+  3: { key: 'hp_', label: 'HP%', pct: true },
+  5: { key: 'atk', label: 'ATQ', pct: false },
+  6: { key: 'atk_', label: 'ATQ%', pct: true },
+  8: { key: 'def', label: 'DEF', pct: false },
+  9: { key: 'def_', label: 'DEF%', pct: true },
+  20: { key: 'critRate_', label: 'Prob. CRIT', pct: true },
+  22: { key: 'critDMG_', label: 'Daño CRIT', pct: true },
+  23: { key: 'enerRech_', label: 'Recarga de Energía', pct: true },
+  26: { key: 'heal_', label: 'Bono Curación', pct: true },
+  28: { key: 'eleMas', label: 'Maestría Elemental', pct: false },
+  30: { key: 'physical_dmg_', label: 'Bono Daño Físico', pct: true },
+  40: { key: 'pyro_dmg_', label: 'Bono Daño Pyro', pct: true },
+  41: { key: 'electro_dmg_', label: 'Bono Daño Electro', pct: true },
+  42: { key: 'hydro_dmg_', label: 'Bono Daño Hydro', pct: true },
+  43: { key: 'dendro_dmg_', label: 'Bono Daño Dendro', pct: true },
+  44: { key: 'anemo_dmg_', label: 'Bono Daño Anemo', pct: true },
+  45: { key: 'geo_dmg_', label: 'Bono Daño Geo', pct: true },
+  46: { key: 'cryo_dmg_', label: 'Bono Daño Cryo', pct: true }
+};
+
+const SLOT_KEY_BY_POS = {
+  1: 'flower',
+  2: 'plume',
+  3: 'sands',
+  4: 'goblet',
+  5: 'circlet'
+};
+
+const SLOT_LABEL = {
+  flower: 'Flor',
+  plume: 'Pluma',
+  sands: 'Reloj',
+  goblet: 'Cáliz',
+  circlet: 'Tiara'
+};
+
+function parsePropNumber(val) {
+  if (typeof val === 'number') return val;
+  const s = String(val || '0').replace('%', '').replace(',', '.').trim();
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeCharNameKey(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function findCatalogIconByName(name) {
+  const target = normalizeCharNameKey(name);
+  if (!target) return '';
+  const match = state.characters.find((c) => {
+    const cn = normalizeCharNameKey(c.name);
+    return cn === target || cn.includes(target) || target.includes(cn);
+  });
+  return match?.icon_url || '';
+}
+
+function populateTcAccountSelects() {
+  const opts = state.accounts
+    .map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`)
+    .join('');
+  ['tc-opt-account', 'tc-gcsim-account'].forEach((id) => {
+    const sel = $(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = opts || '<option value="">Sin cuentas</option>';
+    if (prev && state.accounts.some((a) => a.id === prev)) sel.value = prev;
+  });
+}
+
+function switchTcTab(tab) {
+  tcState.activeTab = tab;
+  document.querySelectorAll('[data-tc-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tcTab === tab);
+  });
+  $('tc-panel-optimizer').classList.toggle('hidden', tab !== 'optimizer');
+  $('tc-panel-gcsim').classList.toggle('hidden', tab !== 'gcsim');
+  $('tc-panel-kqm').classList.toggle('hidden', tab !== 'kqm');
+
+  if (tab === 'gcsim' && !tcState.gcsimLoaded) {
+    tcState.gcsimLoaded = true;
+    runGcsimSearch();
+  } else if (tab === 'kqm' && !tcState.kqmLoaded) {
+    tcState.kqmLoaded = true;
+    loadKqmList();
+  }
+}
+
+function ensureTcInitialized() {
+  populateTcAccountSelects();
+  if (!tcState.initialized) {
+    tcState.initialized = true;
+    loadCachedAccountBuilds($('tc-opt-account').value);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// PESTAÑA 1: OPTIMIZER (HoYoLAB Builds + Evaluación + Optimización + GOOD)
+// ----------------------------------------------------------------------------
+function normalizeHoyoRelic(relic, ownerName) {
+  const slot = SLOT_KEY_BY_POS[Number(relic.pos)] || 'flower';
+  const mainInfo = HOYO_PROP_MAP[Number(relic.main_property?.property_type)] || {
+    key: 'atk_',
+    label: 'Stat',
+    pct: true
+  };
+  const mainVal = parsePropNumber(relic.main_property?.value);
+  const subs = (relic.sub_property_list || []).map((sp) => {
+    const info = HOYO_PROP_MAP[Number(sp.property_type)] || {
+      key: `p${sp.property_type}`,
+      label: `Prop ${sp.property_type}`,
+      pct: String(sp.value || '').includes('%')
+    };
+    return {
+      key: info.key,
+      label: info.label,
+      pct: info.pct,
+      value: parsePropNumber(sp.value)
+    };
+  });
+
+  return {
+    id: String(relic.id || `${ownerName}-${slot}-${Math.random().toString(36).slice(2, 7)}`),
+    slot,
+    name: relic.name || SLOT_LABEL[slot],
+    setName: relic.set?.name || 'Set',
+    level: Number(relic.level || 0),
+    rarity: Number(relic.rarity || 5),
+    icon: relic.icon || '',
+    owner: ownerName,
+    source: 'hoyolab',
+    mainStatKey: mainInfo.key,
+    mainStatLabel: mainInfo.label,
+    mainStatPct: mainInfo.pct,
+    mainStatVal: mainVal,
+    substats: subs
+  };
+}
+
+function computeArtifactCV(art) {
+  let cv = 0;
+  for (const s of art.substats || []) {
+    if (s.key === 'critRate_') cv += s.value * 2;
+    else if (s.key === 'critDMG_') cv += s.value;
+  }
+  return cv;
+}
+
+function getArtifactStatTotals(arts) {
+  const totals = {
+    hp: 0, hp_: 0, atk: 0, atk_: 0, def: 0, def_: 0,
+    eleMas: 0, critRate_: 0, critDMG_: 0, enerRech_: 0, dmgBonus_: 0
+  };
+  const addStat = (key, val) => {
+    if (key in totals) totals[key] += val;
+    else if (key.endsWith('_dmg_')) totals.dmgBonus_ += val;
+  };
+  for (const a of arts) {
+    if (!a) continue;
+    addStat(a.mainStatKey, a.mainStatVal);
+    for (const s of a.substats || []) addStat(s.key, s.value);
+  }
+  return totals;
+}
+
+function extractBaseStatsFromDetail(detail) {
+  const props = detail?.selected_properties || detail?.base_properties || [];
+  const byType = new Map();
+  for (const p of props) {
+    byType.set(Number(p.property_type), parsePropNumber(p.final || p.base || 0));
+  }
+  const baseProps = detail?.base_properties || [];
+  const baseByType = new Map();
+  for (const p of baseProps) {
+    baseByType.set(Number(p.property_type), parsePropNumber(p.base || p.final || 0));
+  }
+  const baseHp = baseByType.get(1) || byType.get(2000) * 0.5 || 12000;
+  const baseAtk = baseByType.get(4) || 850;
+  const baseDef = baseByType.get(7) || 750;
+  const finalHp = byType.get(2000) || baseHp;
+  const finalAtk = byType.get(2001) || baseAtk;
+  const finalDef = byType.get(2002) || baseDef;
+  const finalEm = byType.get(28) || 0;
+  const finalCr = byType.get(20) || 5;
+  const finalCd = byType.get(22) || 50;
+  const finalEr = byType.get(23) || 100;
+
+  let elemBonus = 0;
+  for (const t of [30, 40, 41, 42, 43, 44, 45, 46]) {
+    const v = byType.get(t) || 0;
+    if (v > elemBonus) elemBonus = v;
+  }
+
+  return {
+    baseHp, baseAtk, baseDef,
+    finalHp, finalAtk, finalDef, finalEm, finalCr, finalCd, finalEr, elemBonus
+  };
+}
+
+function computeDamageScore(stats, scaling, reaction) {
+  const cr = Math.min(1, Math.max(0.05, stats.cr / 100));
+  const cd = Math.max(0.5, stats.cd / 100);
+  const dmgMult = 1 + Math.max(0, stats.dmgBonus / 100);
+  const critMult = 1 + cr * cd;
+  const em = Math.max(0, stats.em);
+
+  let reactMult = 1;
+  if (reaction === 'amp') {
+    reactMult = 1.5 * (1 + (2.78 * em) / (em + 1400));
+  } else if (reaction === 'quicken') {
+    reactMult = 1 + (5 * em) / (em + 1200) * 0.35;
+  }
+
+  let scaleVal = stats.atk;
+  if (scaling === 'hp') scaleVal = stats.hp;
+  else if (scaling === 'def') scaleVal = stats.def;
+  else if (scaling === 'em') scaleVal = 500 + em * 3.5;
+
+  return scaleVal * dmgMult * critMult * reactMult;
+}
+
+function buildCombinedArtifactPool(accountId) {
+  const cached = tcState.buildsByAccount.get(accountId);
+  const pool = [];
+  if (cached?.builds) {
+    for (const b of cached.builds) {
+      const charName = b.base?.name || 'Personaje';
+      for (const r of b.relics || []) {
+        pool.push(normalizeHoyoRelic(r, charName));
+      }
+    }
+  }
+  for (const g of tcState.importedGoodArtifacts) {
+    pool.push(g);
+  }
+  return pool;
+}
+
+function loadCachedAccountBuilds(accountId) {
+  if (!accountId) return;
+  if (!tcState.buildsByAccount.has(accountId)) {
+    try {
+      const raw = localStorage.getItem(`denshin_tc_builds_${accountId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.builds)) {
+          tcState.buildsByAccount.set(accountId, parsed);
+        }
+      }
+    } catch {
+      // ignorar
+    }
+  }
+  populateTcCharSelect(accountId);
+}
+
+function populateTcCharSelect(accountId) {
+  const sel = $('tc-opt-char');
+  const cached = tcState.buildsByAccount.get(accountId);
+  if (!cached || !cached.builds?.length) {
+    sel.innerHTML = '<option value="">Cargá tus builds para elegir personaje...</option>';
+    $('tc-opt-output').innerHTML = `
+      <div class="empty-state">
+        Tocá <strong>↻ Leer builds de HoYoLAB</strong> para analizar los artefactos equipados de esta cuenta.
+      </div>
+    `;
+    return;
+  }
+
+  const prev = sel.value;
+  const sorted = [...cached.builds].sort((a, b) => (b.base?.level || 0) - (a.base?.level || 0));
+  sel.innerHTML = sorted
+    .map(
+      (b) => `
+      <option value="${escapeHtml(String(b.base?.id || ''))}">
+        ${escapeHtml(b.base?.name || 'Personaje')} (Nv.${b.base?.level || 1} · C${b.base?.actived_constellation_num || 0})
+      </option>
+    `
+    )
+    .join('');
+
+  if (prev && sorted.some((b) => String(b.base?.id) === prev)) {
+    sel.value = prev;
+  }
+  const poolCount = buildCombinedArtifactPool(accountId).length;
+  $('tc-opt-status').textContent = `${cached.builds.length} personajes cargados · ${poolCount} artefactos disponibles en el pool del Optimizer.`;
+  renderTcOptimizerCharacter();
+}
+
+function renderTcOptimizerCharacter(optResult = null) {
+  const accountId = $('tc-opt-account').value;
+  const charId = $('tc-opt-char').value;
+  const cached = tcState.buildsByAccount.get(accountId);
+  const detail = cached?.builds?.find((b) => String(b.base?.id) === String(charId));
+  if (!detail) return;
+
+  const scaling = $('tc-opt-scaling').value;
+  const reaction = $('tc-opt-reaction').value;
+  const charName = detail.base?.name || 'Personaje';
+  const relics = (detail.relics || []).map((r) => normalizeHoyoRelic(r, charName));
+  const totalCV = relics.reduce((sum, r) => sum + computeArtifactCV(r), 0);
+  const cvTier = totalCV >= 220 ? 'S+' : totalCV >= 190 ? 'S' : totalCV >= 155 ? 'A' : totalCV >= 120 ? 'B' : 'C';
+
+  const st = extractBaseStatsFromDetail(detail);
+  const curStats = {
+    hp: st.finalHp,
+    atk: st.finalAtk,
+    def: st.finalDef,
+    em: st.finalEm,
+    cr: st.finalCr,
+    cd: st.finalCd,
+    er: st.finalEr,
+    dmgBonus: st.elemBonus
+  };
+  const baseScore = computeDamageScore(curStats, scaling, reaction);
+
+  // Prioridad de Substats (+1 roll promedio)
+  const rollTests = [
+    { label: 'Prob. CRIT (+3.3%)', delta: { cr: 3.3 } },
+    { label: 'Daño CRIT (+6.6%)', delta: { cd: 6.6 } },
+    { label: 'ATQ% (+5.0%)', delta: { atk: st.baseAtk * 0.05 } },
+    { label: 'HP% (+5.0%)', delta: { hp: st.baseHp * 0.05 } },
+    { label: 'DEF% (+6.2%)', delta: { def: st.baseDef * 0.062 } },
+    { label: 'Maestría (+19.8)', delta: { em: 19.8 } }
+  ]
+    .map((t) => {
+      const next = { ...curStats };
+      for (const [k, v] of Object.entries(t.delta)) next[k] += v;
+      const gainPct = ((computeDamageScore(next, scaling, reaction) - baseScore) / Math.max(1, baseScore)) * 100;
+      return { label: t.label, gainPct };
+    })
+    .sort((a, b) => b.gainPct - a.gainPct);
+
+  const maxGain = Math.max(0.1, ...rollTests.map((r) => r.gainPct));
+
+  const weapon = detail.weapon;
+  const optBlockHtml = optResult
+    ? `
+      <section class="wiki-section" style="border-color: rgba(230, 194, 120, 0.45);">
+        <h4 class="wiki-section-title">Resultado de Optimización (${optResult.gainPct >= 0 ? '+' : ''}${optResult.gainPct.toFixed(1)}% daño esperado)</h4>
+        <div class="wiki-kv-grid">
+          <div class="wiki-kv-row"><span class="wiki-kv-key">Crit Value optimizado</span><span class="wiki-kv-val">${optResult.cv.toFixed(1)} CV (actual: ${totalCV.toFixed(1)})</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">ER% estimado</span><span class="wiki-kv-val">${optResult.stats.er.toFixed(1)}%</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">CRIT estimado</span><span class="wiki-kv-val">${optResult.stats.cr.toFixed(1)}% / ${optResult.stats.cd.toFixed(1)}%</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">Piezas evaluadas</span><span class="wiki-kv-val">${optResult.poolSize} artefactos</span></div>
+        </div>
+        <div class="tc-artifact-grid" style="margin-top:8px;">
+          ${optResult.artifacts
+            .map((a) => {
+              const cv = computeArtifactCV(a);
+              const changed = a.owner !== charName;
+              return `
+                <div class="tc-art-card" style="${changed ? 'border-color: rgba(102, 217, 154, 0.55);' : ''}">
+                  <div class="tc-art-head">
+                    ${a.icon ? `<img class="tc-art-icon" src="${escapeHtml(a.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                    <div style="min-width:0; flex:1;">
+                      <div style="font-weight:700; font-size:0.84rem;">${escapeHtml(SLOT_LABEL[a.slot] || a.slot)} · +${a.level}</div>
+                      <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(a.setName)}</div>
+                      <div class="small" style="color:${changed ? '#66d99a' : 'var(--gold)'}; font-weight:700;">
+                        ${changed ? `Tomar de: ${escapeHtml(a.owner)}` : 'Ya equipada'} · ${cv.toFixed(1)} CV
+                      </div>
+                    </div>
+                  </div>
+                  <div class="small" style="font-weight:700;">${escapeHtml(a.mainStatLabel)}: ${a.mainStatVal}${a.mainStatPct ? '%' : ''}</div>
+                  <div class="tc-art-substats">
+                    ${(a.substats || []).map((s) => `<span>${escapeHtml(s.label)} +${s.value}${s.pct ? '%' : ''}</span>`).join('')}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+    `
+    : '';
+
+  $('tc-opt-output').innerHTML = `
+    <div class="wiki-article-card">
+      <div class="wiki-article-head">
+        ${detail.base?.icon ? `<img class="wiki-article-icon" src="${escapeHtml(detail.base.icon)}" alt="" referrerpolicy="no-referrer" />` : ''}
+        <div class="wiki-article-title-wrap">
+          <h3>${escapeHtml(charName)}</h3>
+          <div class="wiki-tag-list">
+            <span class="badge badge-archived">Nv.${detail.base?.level || 1}</span>
+            <span class="badge badge-archived">C${detail.base?.actived_constellation_num || 0}</span>
+            <span class="badge badge-active">Crit Value: ${totalCV.toFixed(1)} (${cvTier})</span>
+            ${weapon ? `<span class="badge badge-archived">${escapeHtml(weapon.name)} R${weapon.affix_level || 1} (Nv.${weapon.level || 1})</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      ${optBlockHtml}
+
+      <div class="tc-opt-grid">
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Estadísticas actuales (HoYoLAB)</h4>
+          <div class="wiki-kv-grid">
+            <div class="wiki-kv-row"><span class="wiki-kv-key">HP</span><span class="wiki-kv-val">${Math.round(curStats.hp).toLocaleString('es-AR')}</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">ATQ</span><span class="wiki-kv-val">${Math.round(curStats.atk).toLocaleString('es-AR')}</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">DEF</span><span class="wiki-kv-val">${Math.round(curStats.def).toLocaleString('es-AR')}</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">Maestría</span><span class="wiki-kv-val">${Math.round(curStats.em)}</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">Prob. CRIT</span><span class="wiki-kv-val">${curStats.cr.toFixed(1)}%</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">Daño CRIT</span><span class="wiki-kv-val">${curStats.cd.toFixed(1)}%</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">Recarga Energía</span><span class="wiki-kv-val">${curStats.er.toFixed(1)}%</span></div>
+            <div class="wiki-kv-row"><span class="wiki-kv-key">Bono Elemental</span><span class="wiki-kv-val">${curStats.dmgBonus.toFixed(1)}%</span></div>
+          </div>
+        </section>
+
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Prioridad de Substats (+1 roll promedio)</h4>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${rollTests
+              .map(
+                (r) => `
+              <div class="tc-bar-row">
+                <span>${escapeHtml(r.label)}</span>
+                <div class="tc-bar-track"><div class="tc-bar-fill" style="width:${Math.max(2, (r.gainPct / maxGain) * 100)}%;"></div></div>
+                <span style="text-align:right; font-weight:700; color:var(--gold);">+${r.gainPct.toFixed(2)}%</span>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </section>
+      </div>
+
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Artefactos equipados (${relics.length}/5)</h4>
+        <div class="tc-artifact-grid">
+          ${relics
+            .map((a) => {
+              const cv = computeArtifactCV(a);
+              return `
+                <div class="tc-art-card">
+                  <div class="tc-art-head">
+                    ${a.icon ? `<img class="tc-art-icon" src="${escapeHtml(a.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                    <div style="min-width:0; flex:1;">
+                      <div style="font-weight:700; font-size:0.84rem;">${escapeHtml(SLOT_LABEL[a.slot] || a.slot)} · +${a.level}</div>
+                      <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(a.setName)}</div>
+                      <div class="small" style="color:var(--gold); font-weight:700;">${cv.toFixed(1)} CV</div>
+                    </div>
+                  </div>
+                  <div class="small" style="font-weight:700;">${escapeHtml(a.mainStatLabel)}: ${a.mainStatVal}${a.mainStatPct ? '%' : ''}</div>
+                  <div class="tc-art-substats">
+                    ${(a.substats || []).map((s) => `<span>${escapeHtml(s.label)} +${s.value}${s.pct ? '%' : ''}</span>`).join('')}
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+    </div>
+  `;
+}
+
+function runTcArtifactOptimizer() {
+  const accountId = $('tc-opt-account').value;
+  const charId = $('tc-opt-char').value;
+  const cached = tcState.buildsByAccount.get(accountId);
+  const detail = cached?.builds?.find((b) => String(b.base?.id) === String(charId));
+  if (!detail) {
+    showToast('Primero cargá las builds de HoYoLAB y elegí un personaje.');
+    return;
+  }
+
+  const scaling = $('tc-opt-scaling').value;
+  const reaction = $('tc-opt-reaction').value;
+  const minER = Math.max(100, Number($('tc-opt-min-er').value || 100));
+  const charName = detail.base?.name || 'Personaje';
+
+  const curRelics = (detail.relics || []).map((r) => normalizeHoyoRelic(r, charName));
+  const curArtTotals = getArtifactStatTotals(curRelics);
+  const st = extractBaseStatsFromDetail(detail);
+
+  // Restar artefactos actuales para obtener stats "desnudas" (personaje + arma)
+  const naked = {
+    hp: st.finalHp - (st.baseHp * curArtTotals.hp_ / 100 + curArtTotals.hp),
+    atk: st.finalAtk - (st.baseAtk * curArtTotals.atk_ / 100 + curArtTotals.atk),
+    def: st.finalDef - (st.baseDef * curArtTotals.def_ / 100 + curArtTotals.def),
+    em: st.finalEm - curArtTotals.eleMas,
+    cr: st.finalCr - curArtTotals.critRate_,
+    cd: st.finalCd - curArtTotals.critDMG_,
+    er: st.finalEr - curArtTotals.enerRech_,
+    dmgBonus: st.elemBonus - curArtTotals.dmgBonus_
+  };
+
+  const curScore = computeDamageScore(
+    {
+      hp: st.finalHp, atk: st.finalAtk, def: st.finalDef, em: st.finalEm,
+      cr: st.finalCr, cd: st.finalCd, er: st.finalEr, dmgBonus: st.elemBonus
+    },
+    scaling,
+    reaction
+  );
+
+  const pool = buildCombinedArtifactPool(accountId);
+  const bySlot = { flower: [], plume: [], sands: [], goblet: [], circlet: [] };
+  for (const a of pool) {
+    if (bySlot[a.slot]) bySlot[a.slot].push(a);
+  }
+
+  const pieceHeuristic = (a) => {
+    const t = getArtifactStatTotals([a]);
+    let score = t.critRate_ * 2 + t.critDMG_ + t.dmgBonus_ * 1.4;
+    if (scaling === 'atk') score += t.atk_ * 1.1 + t.atk * 0.04;
+    if (scaling === 'hp') score += t.hp_ * 1.1 + t.hp * 0.005;
+    if (scaling === 'def') score += t.def_ * 1.1 + t.def * 0.05;
+    if (scaling === 'em' || reaction !== 'none') score += t.eleMas * 0.25;
+    if (minER > 105) score += t.enerRech_ * 0.7;
+    return score;
+  };
+
+  const slots = ['flower', 'plume', 'sands', 'goblet', 'circlet'];
+  const topPerSlot = {};
+  for (const sl of slots) {
+    const sorted = [...bySlot[sl]].sort((a, b) => pieceHeuristic(b) - pieceHeuristic(a)).slice(0, 7);
+    const curPiece = curRelics.find((r) => r.slot === sl);
+    if (curPiece && !sorted.some((x) => x.id === curPiece.id)) sorted.push(curPiece);
+    topPerSlot[sl] = sorted.length > 0 ? sorted : [null];
+  }
+
+  let bestScore = -1;
+  let bestCombo = null;
+  let bestStats = null;
+
+  for (const f of topPerSlot.flower) {
+    for (const p of topPerSlot.plume) {
+      for (const s of topPerSlot.sands) {
+        for (const g of topPerSlot.goblet) {
+          for (const c of topPerSlot.circlet) {
+            const combo = [f, p, s, g, c].filter(Boolean);
+            const t = getArtifactStatTotals(combo);
+            const er = naked.er + t.enerRech_;
+            if (er < minER) continue;
+            const stats = {
+              hp: naked.hp + st.baseHp * (t.hp_ / 100) + t.hp,
+              atk: naked.atk + st.baseAtk * (t.atk_ / 100) + t.atk,
+              def: naked.def + st.baseDef * (t.def_ / 100) + t.def,
+              em: naked.em + t.eleMas,
+              cr: naked.cr + t.critRate_,
+              cd: naked.cd + t.critDMG_,
+              er,
+              dmgBonus: naked.dmgBonus + t.dmgBonus_
+            };
+            const sc = computeDamageScore(stats, scaling, reaction);
+            if (sc > bestScore) {
+              bestScore = sc;
+              bestCombo = combo;
+              bestStats = stats;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (!bestCombo) {
+    showToast(`No se encontró una combinación que alcance ${minER}% de Recarga de Energía.`);
+    return;
+  }
+
+  const gainPct = ((bestScore - curScore) / Math.max(1, curScore)) * 100;
+  const cv = bestCombo.reduce((sum, a) => sum + computeArtifactCV(a), 0);
+  renderTcOptimizerCharacter({
+    artifacts: bestCombo,
+    stats: bestStats,
+    gainPct,
+    cv,
+    poolSize: pool.length
+  });
+}
+
+function exportGoodJson() {
+  const accountId = $('tc-opt-account').value;
+  const cached = tcState.buildsByAccount.get(accountId);
+  if (!cached?.builds?.length) {
+    showToast('Primero cargá tus builds de HoYoLAB para exportar a GOOD.');
+    return;
+  }
+
+  const toPascal = (s) =>
+    String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9 ]/g, '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => w[0].toUpperCase() + w.slice(1))
+      .join('');
+
+  const characters = [];
+  const weapons = [];
+  const artifacts = [];
+
+  for (const b of cached.builds) {
+    const cKey = toPascal(b.base?.name || 'Character');
+    characters.push({
+      key: cKey,
+      level: Number(b.base?.level || 1),
+      constellation: Number(b.base?.actived_constellation_num || 0),
+      ascension: Math.min(6, Math.floor(Number(b.base?.level || 1) / 15)),
+      talent: {
+        auto: Number(b.skills?.[0]?.level || 1),
+        skill: Number(b.skills?.[1]?.level || 1),
+        burst: Number(b.skills?.[2]?.level || 1)
+      }
+    });
+    if (b.weapon) {
+      weapons.push({
+        key: toPascal(b.weapon.name),
+        level: Number(b.weapon.level || 1),
+        ascension: Math.min(6, Math.floor(Number(b.weapon.level || 1) / 15)),
+        refinement: Number(b.weapon.affix_level || 1),
+        location: cKey,
+        lock: true
+      });
+    }
+    for (const r of b.relics || []) {
+      const norm = normalizeHoyoRelic(r, cKey);
+      artifacts.push({
+        setKey: toPascal(norm.setName),
+        slotKey: norm.slot,
+        level: norm.level,
+        rarity: norm.rarity,
+        mainStatKey: norm.mainStatKey,
+        location: cKey,
+        lock: true,
+        substats: norm.substats.map((s) => ({ key: s.key, value: s.value }))
+      });
+    }
+  }
+
+  const good = {
+    format: 'GOOD',
+    version: 2,
+    source: 'Denshin',
+    characters,
+    weapons,
+    artifacts
+  };
+
+  const accName = state.accounts.find((a) => a.id === accountId)?.name || 'cuenta';
+  const blob = new Blob([JSON.stringify(good, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `denshin_good_${accName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast(`Exportado GOOD con ${characters.length} personajes y ${artifacts.length} artefactos.`);
+}
+
+// ----------------------------------------------------------------------------
+// PESTAÑA 2: GC SIM (db.kqm.gg — Equipos, DPS y Rotaciones)
+// ----------------------------------------------------------------------------
+function getOwnedNameSetForAccount(accountId) {
+  const set = new Set();
+  if (!accountId) return set;
+  const charById = new Map(state.characters.map((c) => [c.id, c]));
+  for (const r of state.roster) {
+    if (r.account_id === accountId && r.owned) {
+      const ch = charById.get(r.character_id);
+      if (ch?.name) set.add(normalizeCharNameKey(ch.name));
+    }
+  }
+  return set;
+}
+
+function renderGcsimTeams() {
+  const grid = $('tc-gcsim-grid');
+  const accountId = $('tc-gcsim-account').value;
+  const ownedOnly = $('tc-gcsim-owned-only').checked;
+  const ownedSet = getOwnedNameSetForAccount(accountId);
+
+  const isOwnedChar = (gcName) => {
+    const nk = normalizeCharNameKey(gcName);
+    if (!nk) return false;
+    if (ownedSet.has(nk)) return true;
+    for (const ow of ownedSet) {
+      if (ow.includes(nk) || nk.includes(ow)) return true;
+    }
+    return false;
+  };
+
+  let list = tcState.gcsimTeams;
+  if (ownedOnly) {
+    list = list.filter((t) => (t.char_names || []).every((cn) => isOwnedChar(cn)));
+  }
+
+  $('tc-gcsim-count').textContent = `${list.length} equipos mostrados`;
+
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">No se encontraron equipos con esos filtros.</div>`;
+    return;
+  }
+
+  grid.innerHTML = list
+    .map((t) => {
+      const members = (t.team && t.team.length ? t.team : (t.char_names || []).map((n) => ({ name: n })));
+      return `
+        <button type="button" class="tc-team-card" data-gcsim-id="${escapeHtml(t.id)}">
+          <div class="tc-team-top">
+            <span class="tc-dps-badge">${Math.round(t.mean_dps_per_target || 0).toLocaleString('es-AR')} DPS</span>
+            <span class="small muted">${t.target_count || 1} obj · ${(t.duration_mean || 0).toFixed(1)}s</span>
+          </div>
+          <div class="tc-team-members">
+            ${members
+              .map((m) => {
+                const icon = findCatalogIconByName(m.name);
+                const owned = isOwnedChar(m.name);
+                const label = m.name ? m.name[0].toUpperCase() + m.name.slice(1) : '';
+                return `
+                  <div class="tc-member-mini ${owned ? 'owned' : ''}">
+                    ${icon ? `<img src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                    <span>${escapeHtml(label)}</span>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+          ${t.description ? `<div class="small muted" style="display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${escapeHtml(t.description)}</div>` : ''}
+        </button>
+      `;
+    })
+    .join('');
+}
+
+async function runGcsimSearch() {
+  $('tc-gcsim-detail-view').classList.add('hidden');
+  $('tc-gcsim-browse').classList.remove('hidden');
+  $('tc-gcsim-grid').innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Consultando base de datos GC SIM (db.kqm.gg)...</div>`;
+
+  const kw = $('tc-gcsim-search').value.trim();
+  const sort = $('tc-gcsim-sort').value;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'gcsim_search', keyword: kw || undefined, sort, limit: 36 }
+  });
+
+  if (error || !data?.ok) {
+    const msg = await extractEdgeError(error, data);
+    $('tc-gcsim-grid').innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Error consultando GC SIM: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  tcState.gcsimTeams = data.teams || [];
+  renderGcsimTeams();
+}
+
+async function openGcsimDetail(simId) {
+  $('tc-gcsim-browse').classList.add('hidden');
+  $('tc-gcsim-detail-view').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  const renderDetail = (detail) => {
+    const stats = detail.statistics || {};
+    const meanDps = stats.dps?.mean || 0;
+    const chars = detail.character_details || [];
+    const charDps = stats.character_dps || [];
+    const totalCharDps = charDps.reduce((s, x) => s + (x?.mean || 0), 0) || meanDps || 1;
+
+    const dpsBarsHtml = chars
+      .map((c, idx) => {
+        const d = charDps[idx]?.mean || 0;
+        const pct = (d / totalCharDps) * 100;
+        const label = c.name ? c.name[0].toUpperCase() + c.name.slice(1) : `PJ ${idx + 1}`;
+        return `
+          <div class="tc-bar-row">
+            <span>${escapeHtml(label)}</span>
+            <div class="tc-bar-track"><div class="tc-bar-fill" style="width:${Math.max(2, pct)}%;"></div></div>
+            <span style="text-align:right; font-weight:700; color:var(--gold);">${Math.round(d).toLocaleString('es-AR')}</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    const buildsHtml = chars
+      .map((c) => {
+        const icon = findCatalogIconByName(c.name);
+        const sets = c.sets
+          ? Object.entries(c.sets)
+              .map(([k, v]) => `${k} (${v}pc)`)
+              .join(' · ')
+          : '';
+        const w = c.weapon ? `${c.weapon.name} R${c.weapon.refine || 1} (Nv.${c.weapon.level || 90})` : '';
+        const t = c.talents ? `${c.talents.attack}/${c.talents.skill}/${c.talents.burst}` : '';
+        return `
+          <div class="wiki-subcard">
+            ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <div style="flex:1; min-width:0;">
+              <div style="font-weight:700;">${escapeHtml(c.name || '')} · Nv.${c.level || 90} ${c.cons !== undefined ? `· C${c.cons}` : ''} ${t ? `· Talentos ${t}` : ''}</div>
+              ${w ? `<div class="small muted">Arma: ${escapeHtml(w)}</div>` : ''}
+              ${sets ? `<div class="small muted">Sets: ${escapeHtml(sets)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    $('tc-gcsim-detail-content').innerHTML = `
+      <article class="wiki-article-card">
+        <div class="tc-team-top" style="flex-wrap:wrap;">
+          <h3 style="margin:0;">Simulación GC SIM</h3>
+          <span class="tc-dps-badge">${Math.round(meanDps).toLocaleString('es-AR')} DPS promedio</span>
+        </div>
+        <div class="wiki-kv-grid">
+          <div class="wiki-kv-row"><span class="wiki-kv-key">Duración promedio</span><span class="wiki-kv-val">${(stats.duration?.mean || 0).toFixed(1)}s</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">Iteraciones</span><span class="wiki-kv-val">${Number(stats.iterations || 0).toLocaleString('es-AR')}</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">DPS Min / Max</span><span class="wiki-kv-val">${Math.round(stats.dps?.min || 0).toLocaleString('es-AR')} / ${Math.round(stats.dps?.max || 0).toLocaleString('es-AR')}</span></div>
+          <div class="wiki-kv-row"><span class="wiki-kv-key">Versión sim</span><span class="wiki-kv-val">${escapeHtml(detail.sim_version || '—')}</span></div>
+        </div>
+
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Contribución de DPS por personaje</h4>
+          <div style="display:flex; flex-direction:column; gap:8px;">${dpsBarsHtml}</div>
+        </section>
+
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Builds del equipo</h4>
+          <div class="wiki-item-list">${buildsHtml}</div>
+        </section>
+
+        <section class="wiki-section">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <h4 class="wiki-section-title">Rotación y configuración (gcsim config)</h4>
+            <button type="button" id="btn-copy-gcsim-cfg" class="btn btn-secondary btn-sm">Copiar config</button>
+          </div>
+          <pre class="tc-code-block">${escapeHtml(detail.config_file || '')}</pre>
+        </section>
+      </article>
+    `;
+
+    const copyBtn = $('btn-copy-gcsim-cfg');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard?.writeText(detail.config_file || '');
+        showToast('Configuración de gcsim copiada.');
+      });
+    }
+  };
+
+  if (tcState.gcsimDetailCache.has(simId)) {
+    renderDetail(tcState.gcsimDetailCache.get(simId));
+    return;
+  }
+
+  $('tc-gcsim-detail-content').innerHTML = `<div class="empty-state">Cargando simulación completa desde db.kqm.gg...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'gcsim_detail', sim_id: simId }
+  });
+
+  if (error || !data?.ok || !data.detail) {
+    const msg = await extractEdgeError(error, data);
+    $('tc-gcsim-detail-content').innerHTML = `<div class="empty-state">No se pudo cargar la simulación: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  tcState.gcsimDetailCache.set(simId, data.detail);
+  renderDetail(data.detail);
+}
+
+// ----------------------------------------------------------------------------
+// PESTAÑA 3: KQM (KeqingMains Quick Guides dentro de Denshin)
+// ----------------------------------------------------------------------------
+function sanitizeKqmHtml(rawHtml) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(rawHtml || '');
+  const allowed = new Set([
+    'H1', 'H2', 'H3', 'H4', 'P', 'BR', 'SPAN', 'STRONG', 'B', 'EM', 'I',
+    'UL', 'OL', 'LI', 'DIV', 'SECTION', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'IMG', 'FIGURE', 'FIGCAPTION', 'BLOCKQUOTE', 'HR'
+  ]);
+  const walk = (node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        if (!allowed.has(child.tagName)) {
+          if (['SCRIPT', 'STYLE', 'NAV', 'FORM', 'BUTTON'].includes(child.tagName)) {
+            child.remove();
+          } else {
+            const frag = document.createDocumentFragment();
+            while (child.firstChild) frag.appendChild(child.firstChild);
+            walk(frag);
+            child.replaceWith(frag);
+          }
+          continue;
+        }
+        for (const attr of Array.from(child.attributes)) {
+          const n = attr.name.toLowerCase();
+          if (child.tagName === 'IMG' && (n === 'src' || n === 'data-src') && /^https?:\/\//i.test(attr.value)) {
+            if (n === 'data-src' && !child.getAttribute('src')) {
+              child.setAttribute('src', attr.value);
+            }
+            child.setAttribute('loading', 'lazy');
+            child.setAttribute('referrerpolicy', 'no-referrer');
+            continue;
+          }
+          if (n === 'colspan' || n === 'rowspan') continue;
+          child.removeAttribute(attr.name);
+        }
+        walk(child);
+      }
+    }
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
+}
+
+function renderKqmGrid() {
+  const grid = $('tc-kqm-grid');
+  const q = normalizeCharNameKey($('tc-kqm-search').value);
+  const filtered = q
+    ? tcState.kqmGuides.filter((g) => normalizeCharNameKey(g.name).includes(q) || normalizeCharNameKey(g.slug).includes(q))
+    : tcState.kqmGuides;
+
+  $('tc-kqm-meta').textContent = `${filtered.length} Quick Guides oficiales de KeqingMains`;
+
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">No se encontraron guías de KQM para esa búsqueda.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered
+    .map((g) => {
+      const icon = findCatalogIconByName(g.name);
+      return `
+        <button type="button" class="wiki-result-card" data-kqm-slug="${escapeHtml(g.slug)}">
+          ${icon ? `<img class="wiki-result-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div class="wiki-result-info">
+            <span class="wiki-result-name">${escapeHtml(g.name)}</span>
+            <span class="wiki-result-sub">KQM Quick Guide</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+async function loadKqmList() {
+  $('tc-kqm-grid').innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Cargando índice de Quick Guides desde KeqingMains...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'kqm_list' }
+  });
+
+  if (error || !data?.ok) {
+    const msg = await extractEdgeError(error, data);
+    $('tc-kqm-grid').innerHTML = `<div class="empty-state" style="grid-column:1 / -1;">Error cargando KQM: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  tcState.kqmGuides = data.guides || [];
+  renderKqmGrid();
+}
+
+async function openKqmGuide(slug) {
+  $('tc-kqm-browse').classList.add('hidden');
+  $('tc-kqm-reader-view').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  const renderGuide = (g) => {
+    $('tc-kqm-reader-meta').textContent = `Fuente: keqingmains.com/q/${g.slug}/`;
+    $('tc-kqm-reader-content').innerHTML = `
+      <article class="wiki-article-card tc-kqm-article">
+        <h3 style="margin:0;">${escapeHtml(g.title || g.slug)}</h3>
+        <div>${sanitizeKqmHtml(g.html)}</div>
+      </article>
+    `;
+  };
+
+  if (tcState.kqmGuideCache.has(slug)) {
+    renderGuide(tcState.kqmGuideCache.get(slug));
+    return;
+  }
+
+  $('tc-kqm-reader-content').innerHTML = `<div class="empty-state">Cargando Quick Guide de KeqingMains...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'kqm_guide', slug }
+  });
+
+  if (error || !data?.ok || !data.html) {
+    const msg = await extractEdgeError(error, data);
+    $('tc-kqm-reader-content').innerHTML = `<div class="empty-state">No se pudo cargar la guía: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  tcState.kqmGuideCache.set(slug, data);
+  renderGuide(data);
+}
+
+// Event listeners del módulo Theorycrafting
+document.querySelectorAll('[data-tc-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => switchTcTab(btn.dataset.tcTab));
+});
+
+$('tc-opt-account').addEventListener('change', (e) => {
+  loadCachedAccountBuilds(e.target.value);
+});
+
+$('tc-opt-char').addEventListener('change', () => renderTcOptimizerCharacter());
+$('tc-opt-scaling').addEventListener('change', () => renderTcOptimizerCharacter());
+$('tc-opt-reaction').addEventListener('change', () => renderTcOptimizerCharacter());
+$('btn-tc-run-opt').addEventListener('click', () => runTcArtifactOptimizer());
+$('btn-tc-export-good').addEventListener('click', () => exportGoodJson());
+
+$('btn-tc-load-builds').addEventListener('click', async () => {
+  const accountId = $('tc-opt-account').value;
+  if (!accountId) {
+    showToast('Seleccioná una cuenta primero.');
+    return;
+  }
+  const btn = $('btn-tc-load-builds');
+  btn.disabled = true;
+  btn.textContent = 'Leyendo HoYoLAB...';
+  $('tc-opt-status').textContent = 'Leyendo armas y artefactos equipados desde HoYoLAB (en lotes seguros de 8)...';
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'account_builds', account_id: accountId }
+  });
+
+  btn.disabled = false;
+  btn.textContent = '↻ Leer builds de HoYoLAB';
+
+  if (error || !data?.ok) {
+    const msg = await extractEdgeError(error, data);
+    $('tc-opt-status').textContent = `Error leyendo builds: ${msg}`;
+    showToast(`Error: ${msg}`);
+    return;
+  }
+
+  const payload = { builds: data.builds || [], property_map: data.property_map || {} };
+  tcState.buildsByAccount.set(accountId, payload);
+  try {
+    localStorage.setItem(`denshin_tc_builds_${accountId}`, JSON.stringify(payload));
+  } catch {
+    // localStorage lleno: mantener en memoria
+  }
+  populateTcCharSelect(accountId);
+  showToast(`Se cargaron ${payload.builds.length} builds equipadas de HoYoLAB.`);
+});
+
+$('tc-import-good-file').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const json = JSON.parse(await file.text());
+    const arts = Array.isArray(json?.artifacts) ? json.artifacts : [];
+    const propLabelByKey = Object.fromEntries(
+      Object.values(HOYO_PROP_MAP).map((p) => [p.key, p])
+    );
+    tcState.importedGoodArtifacts = arts.map((a, idx) => {
+      const mInfo = propLabelByKey[a.mainStatKey] || { label: a.mainStatKey, pct: String(a.mainStatKey || '').endsWith('_') };
+      return {
+        id: `good-${idx}`,
+        slot: a.slotKey || 'flower',
+        name: a.setKey || 'Artefacto',
+        setName: a.setKey || 'Set GOOD',
+        level: Number(a.level || 0),
+        rarity: Number(a.rarity || 5),
+        icon: '',
+        owner: a.location ? `${a.location} (GOOD)` : 'Mochila (GOOD)',
+        source: 'good',
+        mainStatKey: a.mainStatKey,
+        mainStatLabel: mInfo.label,
+        mainStatPct: mInfo.pct,
+        mainStatVal: Number(a.mainStatVal || 0),
+        substats: (a.substats || []).map((s) => {
+          const sInfo = propLabelByKey[s.key] || { label: s.key, pct: String(s.key || '').endsWith('_') };
+          return { key: s.key, label: sInfo.label, pct: sInfo.pct, value: Number(s.value || 0) };
+        })
+      };
+    });
+    const accId = $('tc-opt-account').value;
+    const total = buildCombinedArtifactPool(accId).length;
+    $('tc-opt-status').textContent = `GOOD importado (+${tcState.importedGoodArtifacts.length} artefactos). Total en pool: ${total}.`;
+    showToast(`Se importaron ${tcState.importedGoodArtifacts.length} artefactos desde GOOD.`);
+  } catch {
+    showToast('El archivo seleccionado no es un JSON GOOD válido.');
+  }
+  e.target.value = '';
+});
+
+$('tc-gcsim-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  runGcsimSearch();
+});
+
+$('tc-gcsim-sort').addEventListener('change', () => runGcsimSearch());
+$('tc-gcsim-account').addEventListener('change', () => renderGcsimTeams());
+$('tc-gcsim-owned-only').addEventListener('change', () => renderGcsimTeams());
+
+$('tc-gcsim-grid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-gcsim-id]');
+  if (card) openGcsimDetail(card.dataset.gcsimId);
+});
+
+$('btn-tc-gcsim-back').addEventListener('click', () => {
+  $('tc-gcsim-detail-view').classList.add('hidden');
+  $('tc-gcsim-browse').classList.remove('hidden');
+});
+
+$('tc-kqm-search').addEventListener('input', () => renderKqmGrid());
+
+$('tc-kqm-grid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-kqm-slug]');
+  if (card) openKqmGuide(card.dataset.kqmSlug);
+});
+
+$('btn-tc-kqm-back').addEventListener('click', () => {
+  $('tc-kqm-reader-view').classList.add('hidden');
+  $('tc-kqm-browse').classList.remove('hidden');
 });
