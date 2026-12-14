@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
+  <link rel="stylesheet" href="./styles.css?v=14" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -59,9 +59,10 @@
         <span class="brand-inline">✦ Denshin</span>
         <nav class="module-nav desktop-nav" aria-label="Navegación principal">
           <button class="nav-tab active" data-module="general">General</button>
+          <button class="nav-tab" data-module="roster">Personajes</button>
           <button class="nav-tab" data-module="history">Historial</button>
           <button class="nav-tab" data-module="diary">Diario</button>
-          <button class="nav-tab" data-module="roster">Personajes</button>
+          <button class="nav-tab" data-module="wiki">Wiki</button>
         </nav>
       </div>
       <div class="topbar-right">
@@ -229,6 +230,52 @@
 
         <div id="roster-matrix-wrap" class="matrix-wrap"></div>
       </section>
+
+      <!-- ================================================================ -->
+      <!-- WIKI: BUSCADOR Y LECTOR INTEGRADO DE HOYOWIKI (SIN REDIRECCIÓN)  -->
+      <!-- ================================================================ -->
+      <section id="module-wiki" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Wiki</h2>
+            <p class="muted">
+              Buscá personajes, armas, artefactos, enemigos o materiales de HoYoWiki y consultalos directo dentro de Denshin.
+            </p>
+          </div>
+        </div>
+
+        <div id="wiki-browse-view">
+          <form id="wiki-search-form" class="wiki-toolbar">
+            <div class="wiki-search-row">
+              <input
+                id="wiki-search-input"
+                type="search"
+                class="input-sm"
+                style="flex:1;"
+                placeholder="Buscar en HoYoWiki (ej: Furina, Lápida del Lobo, Códice, Azhdaha...)"
+              />
+              <button type="submit" id="btn-wiki-search" class="btn btn-primary btn-sm">Buscar</button>
+            </div>
+            <div id="wiki-category-pills" class="pill-group" role="group" aria-label="Categorías de HoYoWiki">
+              <button type="button" class="pill active" data-wiki-menu="2">Personajes</button>
+              <button type="button" class="pill" data-wiki-menu="4">Armas</button>
+              <button type="button" class="pill" data-wiki-menu="5">Artefactos</button>
+              <button type="button" class="pill" data-wiki-menu="7">Enemigos</button>
+              <button type="button" class="pill" data-wiki-menu="9">Materiales</button>
+              <button type="button" class="pill" data-wiki-menu="13">Productos de Teyvat</button>
+            </div>
+          </form>
+
+          <div id="wiki-results-grid" class="wiki-results-grid"></div>
+        </div>
+
+        <div id="wiki-entry-view" class="wiki-entry-view hidden">
+          <div class="wiki-entry-nav">
+            <button type="button" id="btn-wiki-back" class="btn btn-secondary btn-sm">← Volver a resultados</button>
+          </div>
+          <div id="wiki-entry-content" class="wiki-entry-content"></div>
+        </div>
+      </section>
     </main>
 
     <!-- BARRA DE NAVEGACIÓN INFERIOR PARA MÓVILES (iPhone 16 Pro Max / iOS / Android) -->
@@ -236,6 +283,10 @@
       <button class="mobile-nav-item active" data-module="general">
         <span class="mobile-nav-icon">◈</span>
         <span>General</span>
+      </button>
+      <button class="mobile-nav-item" data-module="roster">
+        <span class="mobile-nav-icon">❖</span>
+        <span>Personajes</span>
       </button>
       <button class="mobile-nav-item" data-module="history">
         <span class="mobile-nav-icon">◷</span>
@@ -245,9 +296,9 @@
         <span class="mobile-nav-icon">✧</span>
         <span>Diario</span>
       </button>
-      <button class="mobile-nav-item" data-module="roster">
-        <span class="mobile-nav-icon">❖</span>
-        <span>Personajes</span>
+      <button class="mobile-nav-item" data-module="wiki">
+        <span class="mobile-nav-icon">▤</span>
+        <span>Wiki</span>
       </button>
     </nav>
   </div>
@@ -612,6 +663,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=19"></script>
+  <script type="module" src="./app.js?v=20"></script>
 </body>
 </html>

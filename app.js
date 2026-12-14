@@ -283,10 +283,13 @@ function switchModule(mod) {
   $('module-history').classList.toggle('hidden', mod !== 'history');
   $('module-diary').classList.toggle('hidden', mod !== 'diary');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
+  $('module-wiki').classList.toggle('hidden', mod !== 'wiki');
   if (mod === 'history') {
     renderHistoryModule();
   } else if (mod === 'diary') {
     renderDiaryModule();
+  } else if (mod === 'wiki') {
+    ensureWikiInitialized();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -2269,3 +2272,283 @@ $('wallpaper-grid').addEventListener('click', (e) => {
 
 // Aplicar fondo guardado al iniciar la app
 applyWallpaperPref(getWallpaperPref());
+
+// ============================================================================
+// MÓDULO WIKI: BUSCADOR Y LECTOR INTEGRADO DE HOYOWIKI (SIN REDIRECCIÓN)
+// ============================================================================
+let wikiInitialized = false;
+let wikiActiveMenuId = '2';
+const wikiEntryCache = new Map();
+
+function sanitizeWikiHtml(rawHtml) {
+  if (!rawHtml) return '';
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(rawHtml);
+
+  const allowedTags = new Set(['P', 'BR', 'SPAN', 'STRONG', 'B', 'EM', 'I', 'UL', 'OL', 'LI', 'DIV', 'IMG']);
+  const walk = (node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        if (!allowedTags.has(child.tagName)) {
+          const text = document.createTextNode(child.textContent || '');
+          child.replaceWith(text);
+          continue;
+        }
+        for (const attr of Array.from(child.attributes)) {
+          const name = attr.name.toLowerCase();
+          if (child.tagName === 'IMG' && name === 'src' && /^https?:\/\//i.test(attr.value)) {
+            child.setAttribute('loading', 'lazy');
+            child.setAttribute('referrerpolicy', 'no-referrer');
+            continue;
+          }
+          if (name === 'style') {
+            // Conservar solo color de texto seguro de HoYoWiki
+            const colorMatch = attr.value.match(/color\s*:\s*(#[0-9a-fA-F]{3,8}|rgb\([^)]+\))/i);
+            if (colorMatch) child.setAttribute('style', `color:${colorMatch[1]}`);
+            else child.removeAttribute('style');
+            continue;
+          }
+          child.removeAttribute(attr.name);
+        }
+        walk(child);
+      }
+    }
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
+}
+
+function extractFilterTags(filterValues) {
+  const tags = [];
+  if (!filterValues || typeof filterValues !== 'object') return tags;
+  for (const val of Object.values(filterValues)) {
+    if (val && Array.isArray(val.values)) {
+      for (const v of val.values) {
+        if (v && typeof v === 'string') tags.push(v);
+      }
+    }
+  }
+  return tags;
+}
+
+function renderWikiResults(items) {
+  const grid = $('wiki-results-grid');
+  if (!items || items.length === 0) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron resultados en HoYoWiki.</div>`;
+    return;
+  }
+
+  grid.innerHTML = items
+    .map((it) => {
+      const tags = extractFilterTags(it.filter_values).slice(0, 3).join(' · ');
+      const subtitle = it.menu_name || tags || (it.desc ? it.desc.replace(/<[^>]+>/g, '').slice(0, 60) : '');
+      return `
+        <button type="button" class="wiki-result-card" data-wiki-entry-id="${escapeHtml(it.entry_page_id)}">
+          ${
+            it.icon_url
+              ? `<img class="wiki-result-icon" src="${escapeHtml(it.icon_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`
+              : ''
+          }
+          <div class="wiki-result-info">
+            <span class="wiki-result-name">${escapeHtml(it.name)}</span>
+            <span class="wiki-result-sub">${escapeHtml(subtitle)}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+async function runWikiSearch({ keyword = '', menu_id = wikiActiveMenuId } = {}) {
+  $('wiki-entry-view').classList.add('hidden');
+  $('wiki-browse-view').classList.remove('hidden');
+
+  const grid = $('wiki-results-grid');
+  grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Consultando HoYoWiki...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      mode: 'wiki_search',
+      keyword: keyword.trim() || undefined,
+      menu_id: keyword.trim() ? undefined : menu_id
+    }
+  });
+
+  if (error || !data?.ok) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Error consultando HoYoWiki: ${escapeHtml(data?.error || error?.message || 'Error desconocido')}</div>`;
+    return;
+  }
+
+  renderWikiResults(data.items || []);
+}
+
+function renderWikiComponent(comp) {
+  let parsed = null;
+  try {
+    parsed = typeof comp.data === 'string' ? JSON.parse(comp.data) : comp.data;
+  } catch {
+    return '';
+  }
+  if (!parsed || typeof parsed !== 'object') return '';
+
+  // 1. Atributos clave-valor (baseInfo)
+  if (Array.isArray(parsed.list) && parsed.list.length > 0 && 'key' in parsed.list[0] && 'value' in parsed.list[0]) {
+    const rows = parsed.list
+      .map((item) => {
+        const val = Array.isArray(item.value) ? item.value.join(', ') : String(item.value || '');
+        if (!val.trim()) return '';
+        return `
+          <div class="wiki-kv-row">
+            <span class="wiki-kv-key">${escapeHtml(item.key)}</span>
+            <span class="wiki-kv-val">${sanitizeWikiHtml(val)}</span>
+          </div>
+        `;
+      })
+      .filter(Boolean)
+      .join('');
+    return rows ? `<div class="wiki-kv-grid">${rows}</div>` : '';
+  }
+
+  // 2. Listas de talentos, constelaciones, efectos de set, pasivas, historias, materiales
+  if (Array.isArray(parsed.list) && parsed.list.length > 0) {
+    const cards = parsed.list
+      .map((item) => {
+        if (!item || typeof item !== 'object') return '';
+        const title = item.title || item.name || item.key || '';
+        const desc = item.desc || item.content || item.text || '';
+        const icon = item.icon_url || item.icon || '';
+        if (!title && !desc) return '';
+        return `
+          <div class="wiki-subcard">
+            ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" />` : ''}
+            <div style="flex:1; min-width:0;">
+              ${title ? `<div style="font-weight:700; margin-bottom:4px;">${escapeHtml(title)}</div>` : ''}
+              ${desc ? `<div class="wiki-rich-text">${sanitizeWikiHtml(desc)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .filter(Boolean)
+      .join('');
+    if (cards) return `<div class="wiki-item-list">${cards}</div>`;
+  }
+
+  // 3. Efectos de artefactos (2 piezas / 4 piezas) o texto directo
+  const directBlocks = [];
+  if (parsed.two_set_effect) {
+    directBlocks.push(`<div class="wiki-subcard"><div class="wiki-rich-text"><strong>Conjunto de 2 piezas:</strong> ${sanitizeWikiHtml(parsed.two_set_effect)}</div></div>`);
+  }
+  if (parsed.four_set_effect) {
+    directBlocks.push(`<div class="wiki-subcard"><div class="wiki-rich-text"><strong>Conjunto de 4 piezas:</strong> ${sanitizeWikiHtml(parsed.four_set_effect)}</div></div>`);
+  }
+  if (parsed.desc || parsed.content || parsed.text) {
+    directBlocks.push(`<div class="wiki-rich-text">${sanitizeWikiHtml(parsed.desc || parsed.content || parsed.text)}</div>`);
+  }
+  return directBlocks.join('');
+}
+
+function renderWikiEntryPage(page) {
+  const tags = extractFilterTags(page.filter_values);
+  const tagsHtml = tags.map((t) => `<span class="badge badge-archived">${escapeHtml(t)}</span>`).join('');
+
+  const modulesHtml = (page.modules || [])
+    .map((mod) => {
+      const compsHtml = (mod.components || [])
+        .map((c) => renderWikiComponent(c))
+        .filter(Boolean)
+        .join('');
+      if (!compsHtml) return '';
+      return `
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">${escapeHtml(mod.name || 'Información')}</h4>
+          ${compsHtml}
+        </section>
+      `;
+    })
+    .filter(Boolean)
+    .join('');
+
+  $('wiki-entry-content').innerHTML = `
+    <article class="wiki-article-card">
+      <div class="wiki-article-head">
+        ${
+          page.icon_url
+            ? `<img class="wiki-article-icon" src="${escapeHtml(page.icon_url)}" alt="" referrerpolicy="no-referrer" />`
+            : ''
+        }
+        <div class="wiki-article-title-wrap">
+          <h3>${escapeHtml(page.name || '')}</h3>
+          ${tagsHtml ? `<div class="wiki-tag-list">${tagsHtml}</div>` : ''}
+          ${page.desc ? `<div class="wiki-rich-text muted">${sanitizeWikiHtml(page.desc)}</div>` : ''}
+        </div>
+      </div>
+
+      ${modulesHtml || '<div class="small muted">Esta entrada no tiene módulos adicionales disponibles.</div>'}
+    </article>
+  `;
+}
+
+async function openWikiEntry(entryPageId) {
+  $('wiki-browse-view').classList.add('hidden');
+  $('wiki-entry-view').classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'instant' });
+
+  if (wikiEntryCache.has(entryPageId)) {
+    renderWikiEntryPage(wikiEntryCache.get(entryPageId));
+    return;
+  }
+
+  $('wiki-entry-content').innerHTML = `<div class="empty-state">Cargando artículo desde HoYoWiki...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'wiki_entry', entry_page_id: entryPageId }
+  });
+
+  if (error || !data?.ok || !data.page) {
+    $('wiki-entry-content').innerHTML = `
+      <div class="empty-state">
+        No se pudo cargar esta entrada: ${escapeHtml(data?.error || error?.message || 'Error desconocido')}
+      </div>
+    `;
+    return;
+  }
+
+  wikiEntryCache.set(entryPageId, data.page);
+  renderWikiEntryPage(data.page);
+}
+
+function ensureWikiInitialized() {
+  if (wikiInitialized) return;
+  wikiInitialized = true;
+  runWikiSearch({ menu_id: wikiActiveMenuId });
+}
+
+$('wiki-search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const kw = $('wiki-search-input').value.trim();
+  if (kw) {
+    document.querySelectorAll('#wiki-category-pills .pill').forEach((p) => p.classList.remove('active'));
+    runWikiSearch({ keyword: kw });
+  } else {
+    runWikiSearch({ menu_id: wikiActiveMenuId });
+  }
+});
+
+$('wiki-category-pills').addEventListener('click', (e) => {
+  const pill = e.target.closest('[data-wiki-menu]');
+  if (!pill) return;
+  wikiActiveMenuId = pill.dataset.wikiMenu;
+  $('wiki-search-input').value = '';
+  document.querySelectorAll('#wiki-category-pills .pill').forEach((p) => p.classList.toggle('active', p === pill));
+  runWikiSearch({ menu_id: wikiActiveMenuId });
+});
+
+$('wiki-results-grid').addEventListener('click', (e) => {
+  const card = e.target.closest('[data-wiki-entry-id]');
+  if (card) openWikiEntry(card.dataset.wikiEntryId);
+});
+
+$('btn-wiki-back').addEventListener('click', () => {
+  $('wiki-entry-view').classList.add('hidden');
+  $('wiki-browse-view').classList.remove('hidden');
+});

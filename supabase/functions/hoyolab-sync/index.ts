@@ -25,6 +25,8 @@ const HOYOWIKI_LIST_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/get_entry_page_list';
 const HOYOWIKI_SEARCH_URL =
   'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/search';
+const HOYOWIKI_ENTRY_URL =
+  'https://sg-wiki-api.hoyolab.com/hoyowiki/genshin/wapi/entry_page';
 const HOYOLAB_COLLECTION_URL =
   'https://bbs-api-os.hoyolab.com/community/post/wapi/getCollectionPostList';
 const HOYOLAB_SEARCH_URL =
@@ -88,7 +90,16 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Falta el header Authorization.' }, 401);
     }
 
-    const { account_id, mode = 'roster', avatar_id, month = 0, collection_id } = await req.json();
+    const {
+      account_id,
+      mode = 'roster',
+      avatar_id,
+      month = 0,
+      collection_id,
+      keyword,
+      menu_id,
+      entry_page_id
+    } = await req.json();
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -100,6 +111,93 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: userErr } = await supabase.auth.getUser();
     if (userErr || !userData.user) {
       return jsonResponse({ error: 'Sesión inválida o expirada.' }, 401);
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO WIKI_SEARCH: Buscador y explorador de categorías de HoYoWiki (público)
+    // ------------------------------------------------------------------------
+    if (mode === 'wiki_search') {
+      const wikiHeaders = {
+        'Content-Type': 'application/json',
+        'x-rpc-language': 'es-es',
+        'Referer': 'https://wiki.hoyolab.com/',
+        'Origin': 'https://wiki.hoyolab.com'
+      };
+
+      const kw = String(keyword || '').trim();
+      if (kw) {
+        const res = await fetch(`${HOYOWIKI_SEARCH_URL}?keyword=${encodeURIComponent(kw)}`, {
+          method: 'GET',
+          headers: wikiHeaders
+        });
+        const json = await res.json();
+        if (json.retcode !== 0) {
+          return jsonResponse({ ok: false, error: `HoYoWiki respondió retcode ${json.retcode}` });
+        }
+        const items = (json?.data?.list || []).map((it: Record<string, unknown>) => ({
+          entry_page_id: String(it.entry_page_id || ''),
+          name: String(it.name || ''),
+          icon_url: String(it.icon_url || ''),
+          desc: String(it.desc || ''),
+          menu_name: String(it.menu_name || ''),
+          filter_values: it.filter_values || {}
+        }));
+        return jsonResponse({ ok: true, mode: 'wiki_search', items });
+      }
+
+      const mId = String(menu_id || '2');
+      const res = await fetch(HOYOWIKI_LIST_URL, {
+        method: 'POST',
+        headers: wikiHeaders,
+        body: JSON.stringify({
+          filters: [],
+          menu_id: mId,
+          page_num: 1,
+          page_size: 40,
+          use_es: true
+        })
+      });
+      const json = await res.json();
+      if (json.retcode !== 0) {
+        return jsonResponse({ ok: false, error: `HoYoWiki respondió retcode ${json.retcode}` });
+      }
+      const items = (json?.data?.list || []).map((it: Record<string, unknown>) => ({
+        entry_page_id: String(it.entry_page_id || ''),
+        name: String(it.name || ''),
+        icon_url: String(it.icon_url || ''),
+        desc: String(it.desc || ''),
+        menu_name: String(it.menu_name || ''),
+        filter_values: it.filter_values || {}
+      }));
+      return jsonResponse({ ok: true, mode: 'wiki_search', items });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO WIKI_ENTRY: Artículo completo de HoYoWiki dentro de Denshin (público)
+    // ------------------------------------------------------------------------
+    if (mode === 'wiki_entry') {
+      const id = String(entry_page_id || '').trim();
+      if (!id) {
+        return jsonResponse({ ok: false, error: 'Falta entry_page_id.' });
+      }
+
+      const res = await fetch(`${HOYOWIKI_ENTRY_URL}?entry_page_id=${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers: {
+          'x-rpc-language': 'es-es',
+          'Referer': 'https://wiki.hoyolab.com/',
+          'Origin': 'https://wiki.hoyolab.com'
+        }
+      });
+      const json = await res.json();
+      if (json.retcode !== 0 || !json?.data?.page) {
+        return jsonResponse({
+          ok: false,
+          error: `No se pudo cargar la entrada de HoYoWiki (retcode ${json.retcode}).`
+        });
+      }
+
+      return jsonResponse({ ok: true, mode: 'wiki_entry', page: json.data.page });
     }
 
     // ------------------------------------------------------------------------
