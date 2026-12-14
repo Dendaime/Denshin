@@ -11,7 +11,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -248,10 +248,10 @@
           <form id="wiki-search-form" class="wiki-toolbar">
             <div class="wiki-source-row">
               <div class="wiki-source-switch" role="group" aria-label="Base de datos">
-                <button type="button" class="wiki-source-btn active" data-wiki-source="hoyowiki">HoYoWiki</button>
-                <button type="button" class="wiki-source-btn" data-wiki-source="lunaris">Lunaris</button>
+                <button type="button" class="wiki-source-btn active" data-wiki-source="lunaris">Lunaris</button>
+                <button type="button" class="wiki-source-btn" data-wiki-source="hoyowiki">HoYoWiki</button>
               </div>
-              <span id="wiki-source-meta" class="small muted">Base oficial de HoYoWiki en español</span>
+              <span id="wiki-source-meta" class="small muted">Lunaris · EN (traducción automática ES → EN)</span>
             </div>
 
             <div class="wiki-search-row">
@@ -260,7 +260,7 @@
                 type="search"
                 class="input-sm"
                 style="flex:1;"
-                placeholder="Buscar en HoYoWiki (ej: Furina, Lápida del Lobo, Cazador Fantasmal, Azhdaha...)"
+                placeholder="Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Zhongli...)"
               />
               <button type="submit" id="btn-wiki-search" class="btn btn-primary btn-sm">Buscar</button>
             </div>
@@ -673,6 +673,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=23"></script>
+  <script type="module" src="./app.js?v=24"></script>
 </body>
 </html>

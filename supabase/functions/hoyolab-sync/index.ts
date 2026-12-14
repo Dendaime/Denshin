@@ -123,66 +123,124 @@ Deno.serve(async (req: Request) => {
     // MODO LUNARIS_SEARCH: Buscador api.lunaris.moe + puente automático ES->EN
     // ------------------------------------------------------------------------
     if (mode === 'lunaris_search') {
-      const resolveLunarisVersion = async (): Promise<string> => {
-        if (version) return String(version);
+      const resolveLunarisVersions = async (): Promise<string[]> => {
+        const list: string[] = [];
+        if (version) list.push(String(version));
         try {
           const vRes = await fetch(`${LUNARIS_API_BASE}/version.json`);
           if (vRes.ok) {
             const vJson = await vRes.json();
-            if (typeof vJson === 'string' && vJson) return vJson;
-            if (vJson?.version) return String(vJson.version);
-            if (vJson?.latest) return String(vJson.latest);
+            if (vJson?.version) list.push(String(vJson.version));
+            if (Array.isArray(vJson?.versions)) {
+              for (const v of vJson.versions.slice(0, 6)) {
+                if (v) list.push(String(v));
+              }
+            }
           }
         } catch {
-          // fallback a 7.2.0
+          // fallback abajo
         }
-        return '7.2.0';
+        list.push('7.3.0', '7.3.50', '7.2.0');
+        return Array.from(new Set(list));
       };
 
-      const lunarisVersion = await resolveLunarisVersion();
-      const listFiles: Record<string, { file: string; cat: string; label: string }> = {
-        char: { file: 'charlist.json', cat: 'char', label: 'Character' },
-        weapon: { file: 'weaponlist.json', cat: 'weapon', label: 'Weapon' },
-        artifact: { file: 'artifactlist.json', cat: 'artifact', label: 'Artifact' },
-        monster: { file: 'monsterlist.json', cat: 'monster', label: 'Enemy' },
-        material: { file: 'materiallist.json', cat: 'material', label: 'Material' }
+      const versions = await resolveLunarisVersions();
+      const primaryVersion = versions[0] || '7.3.0';
+
+      const fetchWithFallback = async (relPath: string): Promise<{ data: unknown; ver: string } | null> => {
+        for (const ver of versions) {
+          try {
+            const r = await fetch(`${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/${relPath}`);
+            if (r.ok) {
+              const data = await r.json();
+              return { data, ver };
+            }
+          } catch {
+            // probar siguiente versión
+          }
+        }
+        return null;
       };
 
-      const normalizeList = (raw: unknown, cat: string, label: string) => {
+      const buildAssetUrl = (folder: string, raw: unknown): string => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        if (/^https?:\/\//i.test(s)) return s;
+        const clean = s.replace(/^\/+/, '');
+        if (clean.endsWith('.webp') || clean.endsWith('.png')) {
+          return `${LUNARIS_API_BASE}/assets/${folder}/${clean}`;
+        }
+        return `${LUNARIS_API_BASE}/assets/${folder}/${clean}.webp`;
+      };
+
+      const listFiles: Record<string, { file: string; cat: string; label: string; prio: number }> = {
+        char: { file: 'charlist.json', cat: 'char', label: 'Personaje', prio: 0 },
+        weapon: { file: 'weaponlist.json', cat: 'weapon', label: 'Arma', prio: 1 },
+        artifact: { file: 'artifactlist.json', cat: 'artifact', label: 'Artefacto', prio: 2 },
+        monster: { file: 'monsterlist.json', cat: 'monster', label: 'Enemigo', prio: 3 },
+        material: { file: 'materiallist.json', cat: 'material', label: 'Material', prio: 4 }
+      };
+
+      const normalizeList = (raw: unknown, cat: string, label: string, prio: number) => {
         const out: Array<{
           id: string;
           name: string;
           icon_url: string;
+          card_url: string;
+          element_icon: string;
+          weapon_icon: string;
           category: string;
           category_label: string;
           element: string;
+          weapon_type: string;
           rarity: number | null;
+          prio: number;
         }> = [];
 
         const pushEntry = (idKey: string, val: Record<string, unknown>) => {
           const name = String(val.enName || val.name || val.en || '').trim();
           if (!name) return;
-          const iconRaw = String(val.icon || val.iconName || val.avatarIcon || '');
+
           let icon_url = '';
-          if (iconRaw) {
-            if (/^https?:\/\//i.test(iconRaw)) {
-              icon_url = iconRaw;
-            } else {
-              const cleanIcon = iconRaw.replace(/^\/+/, '');
-              icon_url = cleanIcon.endsWith('.png') || cleanIcon.endsWith('.webp')
-                ? `${LUNARIS_API_BASE}/assets/${cleanIcon}`
-                : `${LUNARIS_API_BASE}/assets/${cleanIcon}.webp`;
+          let card_url = '';
+          let element_icon = '';
+          let weapon_icon = '';
+          const element = String(val.element || val.vision || '');
+          const weaponType = String(val.weaponType || val.weapon || '');
+
+          if (cat === 'char') {
+            card_url = buildAssetUrl('gachaicon', val.GachaImg || val.CardImg);
+            icon_url = card_url || buildAssetUrl('avatarcard', val.CardImg);
+            if (element && element !== 'None') {
+              element_icon = buildAssetUrl('icons', element.toLowerCase());
             }
+            if (weaponType) {
+              weapon_icon = buildAssetUrl('icons', weaponType.toLowerCase());
+            }
+          } else if (cat === 'weapon') {
+            icon_url = buildAssetUrl('weaponicon', val.weaponIcon || val.icon);
+          } else if (cat === 'artifact') {
+            icon_url = buildAssetUrl('artifacts', val.setIcon || val.icon);
+          } else if (cat === 'monster') {
+            icon_url = buildAssetUrl('monstericon', val.icon);
+          } else if (cat === 'material') {
+            icon_url = buildAssetUrl('items', val.icon);
           }
+
           const rawRarity = Number(val.qualityType || val.rank || val.rarity || 0);
           out.push({
-            id: String(val.id || idKey),
+            id: String(val.id || val.setId || idKey),
             name,
             icon_url,
+            card_url,
+            element_icon,
+            weapon_icon,
             category: cat,
             category_label: label,
-            element: String(val.element || val.vision || ''),
-            rarity: rawRarity >= 1 && rawRarity <= 5 ? rawRarity : null
+            element,
+            weapon_type: weaponType,
+            rarity: rawRarity >= 1 && rawRarity <= 5 ? rawRarity : null,
+            prio
           });
         };
 
@@ -195,6 +253,12 @@ Deno.serve(async (req: Request) => {
             if (v && typeof v === 'object') pushEntry(k, v as Record<string, unknown>);
           }
         }
+
+        // En personajes, mostrar los más recientes primero (IDs más altos arriba, igual que lunaris.moe)
+        if (cat === 'char') {
+          out.sort((a, b) => Number(b.id) - Number(a.id));
+        }
+
         return out;
       };
 
@@ -205,25 +269,21 @@ Deno.serve(async (req: Request) => {
 
       const fetchedLists = await Promise.all(
         targetCats.map(async (cfg) => {
-          try {
-            const r = await fetch(`${LUNARIS_API_BASE}/${lunarisVersion}/${cfg.file}`);
-            if (!r.ok) return [];
-            const j = await r.json();
-            return normalizeList(j, cfg.cat, cfg.label);
-          } catch {
-            return [];
-          }
+          const res = await fetchWithFallback(cfg.file);
+          if (!res) return [];
+          return normalizeList(res.data, cfg.cat, cfg.label, cfg.prio);
         })
       );
 
       const allItems = fetchedLists.flat();
 
       if (!kw) {
+        const limit = String(category || 'char') === 'char' ? 200 : 80;
         return jsonResponse({
           ok: true,
           mode: 'lunaris_search',
-          version: lunarisVersion,
-          items: allItems.slice(0, 60)
+          version: primaryVersion,
+          items: allItems.slice(0, limit)
         });
       }
 
@@ -235,7 +295,17 @@ Deno.serve(async (req: Request) => {
 
       const matchItems = (q: string) => {
         const nq = norm(q);
-        return allItems.filter((it) => norm(it.name).includes(nq));
+        return allItems
+          .filter((it) => norm(it.name).includes(nq))
+          .sort((a, b) => {
+            const na = norm(a.name);
+            const nb = norm(b.name);
+            const rankA = na === nq ? 0 : na.startsWith(nq) ? 1 : 2;
+            const rankB = nb === nq ? 0 : nb.startsWith(nq) ? 1 : 2;
+            if (rankA !== rankB) return rankA - rankB;
+            if (a.prio !== b.prio) return a.prio - b.prio;
+            return a.name.localeCompare(b.name);
+          });
       };
 
       let matches = matchItems(kw);
@@ -256,10 +326,11 @@ Deno.serve(async (req: Request) => {
             }
           );
           const esJson = await esRes.json();
-          const topHit = esJson?.data?.list?.[0];
-          if (topHit?.entry_page_id) {
+          const hits = (esJson?.data?.list || []).slice(0, 3);
+          for (const hit of hits) {
+            if (!hit?.entry_page_id) continue;
             const enRes = await fetch(
-              `${HOYOWIKI_ENTRY_URL}?entry_page_id=${encodeURIComponent(String(topHit.entry_page_id))}`,
+              `${HOYOWIKI_ENTRY_URL}?entry_page_id=${encodeURIComponent(String(hit.entry_page_id))}`,
               {
                 method: 'GET',
                 headers: {
@@ -272,8 +343,12 @@ Deno.serve(async (req: Request) => {
             const enJson = await enRes.json();
             const enName = String(enJson?.data?.page?.name || '').trim();
             if (enName) {
-              translatedTo = enName;
-              matches = matchItems(enName);
+              const found = matchItems(enName);
+              if (found.length > 0) {
+                translatedTo = enName;
+                matches = found;
+                break;
+              }
             }
           }
         } catch {
@@ -284,10 +359,10 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: true,
         mode: 'lunaris_search',
-        version: lunarisVersion,
+        version: primaryVersion,
         translated_from: translatedTo ? kw : null,
         translated_to: translatedTo,
-        items: matches.slice(0, 60)
+        items: matches.slice(0, 80)
       });
     }
 
@@ -297,28 +372,61 @@ Deno.serve(async (req: Request) => {
     if (mode === 'lunaris_entry') {
       const cat = String(category || 'char');
       const id = String(item_id || '').trim();
-      const ver = String(version || '7.2.0');
+      const baseVer = String(version || '7.3.0');
       if (!id) {
         return jsonResponse({ ok: false, error: 'Falta item_id para consultar Lunaris.' });
       }
 
-      const res = await fetch(
-        `${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/en/${encodeURIComponent(cat)}/${encodeURIComponent(id)}.json`
-      );
-      if (!res.ok) {
+      const candidateVersions = Array.from(new Set([baseVer, '7.3.0', '7.3.50', '7.2.0']));
+
+      // Materiales no tienen archivo individual: su detalle completo vive en materiallist.json
+      if (cat === 'material') {
+        for (const ver of candidateVersions) {
+          try {
+            const res = await fetch(`${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/materiallist.json`);
+            if (!res.ok) continue;
+            const map = await res.json();
+            if (map && typeof map === 'object' && map[id]) {
+              return jsonResponse({
+                ok: true,
+                mode: 'lunaris_entry',
+                version: ver,
+                category: cat,
+                entry: { id, ...map[id] }
+              });
+            }
+          } catch {
+            // probar siguiente versión
+          }
+        }
         return jsonResponse({
           ok: false,
-          error: `Lunaris devolvió HTTP ${res.status} para ${cat}/${id}.`
+          error: `No se encontró el material ${id} en Lunaris.`
         });
       }
 
-      const entry = await res.json();
+      for (const ver of candidateVersions) {
+        try {
+          const res = await fetch(
+            `${LUNARIS_API_BASE}/${encodeURIComponent(ver)}/en/${encodeURIComponent(cat)}/${encodeURIComponent(id)}.json`
+          );
+          if (!res.ok) continue;
+          const entry = await res.json();
+          return jsonResponse({
+            ok: true,
+            mode: 'lunaris_entry',
+            version: ver,
+            category: cat,
+            entry
+          });
+        } catch {
+          // probar siguiente versión
+        }
+      }
+
       return jsonResponse({
-        ok: true,
-        mode: 'lunaris_entry',
-        version: ver,
-        category: cat,
-        entry
+        ok: false,
+        error: `Lunaris no encontró la entrada ${cat}/${id} en las versiones disponibles.`
       });
     }
 

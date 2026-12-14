@@ -2274,13 +2274,13 @@ $('wallpaper-grid').addEventListener('click', (e) => {
 applyWallpaperPref(getWallpaperPref());
 
 // ============================================================================
-// MÓDULO ENCICLOPEDIA: BUSCADOR Y LECTOR INTEGRADO (HOYOWIKI + LUNARIS)
+// MÓDULO ENCICLOPEDIA: BUSCADOR Y LECTOR INTEGRADO (LUNARIS + HOYOWIKI)
 // ============================================================================
 let wikiInitialized = false;
-let wikiSource = 'hoyowiki'; // 'hoyowiki' | 'lunaris'
+let wikiSource = 'lunaris'; // Por defecto: Lunaris ('lunaris' | 'hoyowiki')
 let wikiActiveMenuId = '2';
 let lunarisActiveCat = 'char';
-let lunarisVersion = '7.2.0';
+let lunarisVersion = '7.3.0';
 const wikiEntryCache = new Map();
 const lunarisEntryCache = new Map();
 
@@ -2299,25 +2299,23 @@ async function extractEdgeError(error, data) {
   return error?.message || 'Error desconocido';
 }
 
-function resolveLunarisIconUrl(iconRaw) {
-  if (!iconRaw) return '';
-  const str = String(iconRaw).trim();
+function lunarisAsset(folder, raw) {
+  if (!raw) return '';
+  const str = String(raw).trim();
   if (!str) return '';
   if (/^https?:\/\//i.test(str)) return str;
   const clean = str.replace(/^\/+/, '');
   if (clean.endsWith('.png') || clean.endsWith('.webp')) {
-    return `${LUNARIS_ASSETS_BASE}/${clean}`;
+    return `${LUNARIS_ASSETS_BASE}/${folder}/${clean}`;
   }
-  return `${LUNARIS_ASSETS_BASE}/${clean}.webp`;
+  return `${LUNARIS_ASSETS_BASE}/${folder}/${clean}.webp`;
 }
 
 function formatLunarisRichText(raw) {
   if (!raw) return '';
   let text = String(raw);
-  // Convertir etiquetas <color=#RRGGBB(AA)>...</color> de Genshin a <span style="color:#RRGGBB">
   text = text.replace(/<color=#([0-9a-fA-F]{6})[0-9a-fA-F]{0,2}>/gi, '<span style="color:#$1">');
   text = text.replace(/<\/color>/gi, '</span>');
-  // Limpiar etiquetas de layout/link internas del juego
   text = text.replace(/\{LAYOUT_PC#([^}]*)\}/g, '$1');
   text = text.replace(/\{LAYOUT_[^#]+#[^}]*\}/g, '');
   text = text.replace(/\{LINK#[^}]*\}/g, '');
@@ -2349,7 +2347,6 @@ function sanitizeWikiHtml(rawHtml) {
             continue;
           }
           if (name === 'style') {
-            // Conservar solo color de texto seguro
             const colorMatch = attr.value.match(/color\s*:\s*(#[0-9a-fA-F]{3,8}|rgb\([^)]+\))/i);
             if (colorMatch) child.setAttribute('style', `color:${colorMatch[1]}`);
             else child.removeAttribute('style');
@@ -2387,7 +2384,7 @@ function updateWikiSourceUI() {
   const meta = $('wiki-source-meta');
   if (wikiSource === 'lunaris') {
     input.placeholder =
-      'Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Skirk...)';
+      'Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Zhongli...)';
     meta.textContent = `Lunaris v${lunarisVersion} · EN (traducción automática ES → EN)`;
   } else {
     input.placeholder =
@@ -2396,20 +2393,103 @@ function updateWikiSourceUI() {
   }
 }
 
-function renderWikiResults(items, source = wikiSource) {
+function renderWikiResults(items, source = wikiSource, { isCharBrowse = false } = {}) {
   const grid = $('wiki-results-grid');
+  grid.classList.remove('wiki-char-grid');
+
   if (!items || items.length === 0) {
     const label = source === 'lunaris' ? 'Lunaris' : 'HoYoWiki';
     grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron resultados en ${label}.</div>`;
     return;
   }
 
+  // Vista estética de tarjetas verticales para Personajes (en Lunaris y en HoYoWiki)
+  const allAreChars =
+    isCharBrowse ||
+    (source === 'lunaris' && items.every((it) => it.category === 'char'));
+
+  if (allAreChars) {
+    grid.classList.add('wiki-char-grid');
+
+    if (source === 'lunaris') {
+      grid.innerHTML = items
+        .map((it) => {
+          const art = it.card_url || it.icon_url || '';
+          const rClass = it.rarity === 5 ? 'rarity-5' : it.rarity === 4 ? 'rarity-4' : '';
+          const sub = [it.element && it.element !== 'None' ? it.element : '', it.rarity ? `${it.rarity}★` : '']
+            .filter(Boolean)
+            .join(' · ');
+          return `
+            <button
+              type="button"
+              class="wiki-char-card ${rClass}"
+              data-lunaris-cat="char"
+              data-lunaris-id="${escapeHtml(it.id)}"
+            >
+              ${
+                art
+                  ? `<img class="wiki-char-art" src="${escapeHtml(art)}" alt="${escapeHtml(it.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+                  : ''
+              }
+              <div class="wiki-char-badges">
+                ${
+                  it.element_icon
+                    ? `<img class="wiki-char-badge-icon" src="${escapeHtml(it.element_icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+                    : ''
+                }
+                ${
+                  it.weapon_icon
+                    ? `<img class="wiki-char-badge-icon" src="${escapeHtml(it.weapon_icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+                    : ''
+                }
+              </div>
+              <div class="wiki-char-overlay">
+                <span class="wiki-char-name">${escapeHtml(it.name)}</span>
+                ${sub ? `<span class="wiki-char-sub">${escapeHtml(sub)}</span>` : ''}
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+      return;
+    }
+
+    // HoYoWiki Personajes con la misma estética vertical
+    grid.innerHTML = items
+      .map((it) => {
+        const tags = extractFilterTags(it.filter_values);
+        const rarityTag = tags.find((t) => /5|4/.test(t)) || '';
+        const rClass = rarityTag.includes('5') ? 'rarity-5' : rarityTag.includes('4') ? 'rarity-4' : '';
+        const sub = tags.slice(0, 2).join(' · ');
+        return `
+          <button
+            type="button"
+            class="wiki-char-card ${rClass}"
+            data-wiki-entry-id="${escapeHtml(it.entry_page_id)}"
+          >
+            ${
+              it.icon_url
+                ? `<img class="wiki-char-art" src="${escapeHtml(it.icon_url)}" alt="${escapeHtml(it.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+                : ''
+            }
+            <div class="wiki-char-overlay">
+              <span class="wiki-char-name">${escapeHtml(it.name)}</span>
+              ${sub ? `<span class="wiki-char-sub">${escapeHtml(sub)}</span>` : ''}
+            </div>
+          </button>
+        `;
+      })
+      .join('');
+    return;
+  }
+
+  // Vista estándar de tarjetas horizontales (Armas, Artefactos, Enemigos, Materiales o búsqueda mixta)
   if (source === 'lunaris') {
     grid.innerHTML = items
       .map((it) => {
         const subParts = [];
         if (it.category_label) subParts.push(it.category_label);
-        if (it.element) subParts.push(it.element);
+        if (it.element && it.element !== 'None') subParts.push(it.element);
         if (it.rarity) subParts.push(`${it.rarity}★`);
         const subtitle = subParts.join(' · ');
         return `
@@ -2469,6 +2549,7 @@ async function runWikiSearch({
   banner.textContent = '';
 
   const grid = $('wiki-results-grid');
+  grid.classList.remove('wiki-char-grid');
   const kw = keyword.trim();
 
   if (wikiSource === 'lunaris') {
@@ -2498,7 +2579,9 @@ async function runWikiSearch({
       banner.classList.remove('hidden');
     }
 
-    renderWikiResults(data.items || [], 'lunaris');
+    renderWikiResults(data.items || [], 'lunaris', {
+      isCharBrowse: !kw && category === 'char'
+    });
     return;
   }
 
@@ -2518,7 +2601,9 @@ async function runWikiSearch({
     return;
   }
 
-  renderWikiResults(data.items || [], 'hoyowiki');
+  renderWikiResults(data.items || [], 'hoyowiki', {
+    isCharBrowse: !kw && String(menu_id) === '2'
+  });
 }
 
 function renderWikiComponent(comp) {
@@ -2530,7 +2615,6 @@ function renderWikiComponent(comp) {
   }
   if (!parsed || typeof parsed !== 'object') return '';
 
-  // 1. Atributos clave-valor (baseInfo)
   if (Array.isArray(parsed.list) && parsed.list.length > 0 && 'key' in parsed.list[0] && 'value' in parsed.list[0]) {
     const rows = parsed.list
       .map((item) => {
@@ -2548,7 +2632,6 @@ function renderWikiComponent(comp) {
     return rows ? `<div class="wiki-kv-grid">${rows}</div>` : '';
   }
 
-  // 2. Listas de talentos, constelaciones, efectos de set, pasivas, historias, materiales
   if (Array.isArray(parsed.list) && parsed.list.length > 0) {
     const cards = parsed.list
       .map((item) => {
@@ -2572,7 +2655,6 @@ function renderWikiComponent(comp) {
     if (cards) return `<div class="wiki-item-list">${cards}</div>`;
   }
 
-  // 3. Efectos de artefactos (2 piezas / 4 piezas) o texto directo
   const directBlocks = [];
   if (parsed.two_set_effect) {
     directBlocks.push(`<div class="wiki-subcard"><div class="wiki-rich-text"><strong>Conjunto de 2 piezas:</strong> ${sanitizeWikiHtml(parsed.two_set_effect)}</div></div>`);
@@ -2607,8 +2689,22 @@ function renderWikiEntryPage(page) {
     .filter(Boolean)
     .join('');
 
-  $('wiki-entry-content').innerHTML = `
-    <article class="wiki-article-card">
+  const isCharPage = String(page.menu_id || '') === '2' || String(page.menu_name || '').toLowerCase().includes('personaje');
+  const heroHtml = isCharPage
+    ? `
+      <div class="wiki-char-hero">
+        <div class="wiki-char-watermark">${escapeHtml(page.name || '')}</div>
+        ${
+          page.icon_url
+            ? `<img class="wiki-char-hero-avatar" src="${escapeHtml(page.icon_url)}" alt="${escapeHtml(page.name || '')}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+            : ''
+        }
+        <h3 class="wiki-char-hero-name">${escapeHtml(page.name || '')}</h3>
+        ${tagsHtml ? `<div class="wiki-tag-list" style="position:relative; z-index:1; justify-content:center;">${tagsHtml}</div>` : ''}
+        ${page.desc ? `<div class="wiki-char-hero-quote">${sanitizeWikiHtml(page.desc)}</div>` : ''}
+      </div>
+    `
+    : `
       <div class="wiki-article-head">
         ${
           page.icon_url
@@ -2621,88 +2717,78 @@ function renderWikiEntryPage(page) {
           ${page.desc ? `<div class="wiki-rich-text muted">${sanitizeWikiHtml(page.desc)}</div>` : ''}
         </div>
       </div>
+    `;
 
+  $('wiki-entry-content').innerHTML = `
+    <article class="wiki-article-card">
+      ${heroHtml}
       ${modulesHtml || '<div class="small muted">Esta entrada no tiene módulos adicionales disponibles.</div>'}
     </article>
   `;
 }
 
-function toArrayEntries(val) {
-  if (!val) return [];
-  if (Array.isArray(val)) return val.filter(Boolean);
-  if (typeof val === 'object') return Object.values(val).filter(Boolean);
-  return [];
+function renderMaterialMapChips(matMap) {
+  if (!matMap || typeof matMap !== 'object') return '';
+  const chips = [];
+  for (const [matId, count] of Object.entries(matMap)) {
+    if (typeof count === 'number' || typeof count === 'string') {
+      const iconUrl = lunarisAsset('items', `UI_ItemIcon_${matId}`);
+      chips.push(`
+        <span class="wiki-mat-chip">
+          <img src="${escapeHtml(iconUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+          <span>×${escapeHtml(Number(count).toLocaleString('es-AR'))}</span>
+        </span>
+      `);
+    } else if (count && typeof count === 'object') {
+      chips.push(renderMaterialMapChips(count));
+    }
+  }
+  return chips.join('');
 }
 
-function renderLunarisSubcards(list, prefixLabel = '') {
-  const items = toArrayEntries(list);
-  if (!items.length) return '';
+function renderSkillMultipliersTable(multipliers) {
+  if (!multipliers || typeof multipliers !== 'object') return '';
+  const entries = Object.entries(multipliers).filter(([, arr]) => Array.isArray(arr) && arr.length > 0);
+  if (!entries.length) return '';
 
-  const html = items
-    .map((item, idx) => {
-      if (typeof item === 'string') {
-        return `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(item)}</div></div>`;
-      }
-      if (!item || typeof item !== 'object') return '';
-      const rawTitle = item.name || item.title || item.enName || '';
-      const title = prefixLabel ? `${prefixLabel}${idx + 1}${rawTitle ? ` · ${rawTitle}` : ''}` : rawTitle;
-      const desc = item.desc || item.description || item.effect || item.detail || item.info || '';
-      const icon = resolveLunarisIconUrl(item.icon || item.iconName || item.iconUrl || '');
-      if (!title && !desc) return '';
-      return `
-        <div class="wiki-subcard">
-          ${
-            icon
-              ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
-              : ''
-          }
-          <div style="flex:1; min-width:0;">
-            ${title ? `<div style="font-weight:700; margin-bottom:4px;">${escapeHtml(title)}</div>` : ''}
-            ${desc ? `<div class="wiki-rich-text">${formatLunarisRichText(desc)}</div>` : ''}
-          </div>
-        </div>
-      `;
+  const maxLen = Math.max(...entries.map(([, a]) => a.length));
+  const cols = [1, 6, 8, 9, 10, 13].filter((lv) => lv <= maxLen);
+  if (cols.length === 0) cols.push(1);
+
+  const headCells = cols.map((lv) => `<th>Nv.${lv}</th>`).join('');
+  const bodyRows = entries
+    .map(([label, vals]) => {
+      const tds = cols.map((lv) => `<td>${escapeHtml(String(vals[lv - 1] ?? '—'))}</td>`).join('');
+      return `<tr><td><strong>${escapeHtml(label)}</strong></td>${tds}</tr>`;
     })
-    .filter(Boolean)
     .join('');
 
-  return html ? `<div class="wiki-item-list">${html}</div>` : '';
+  return `
+    <div class="wiki-table-wrap" style="margin-top:8px;">
+      <table class="wiki-data-table">
+        <thead><tr><th>Atributo</th>${headCells}</tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>
+    </div>
+  `;
 }
 
-function renderLunarisEntry(entry, category) {
-  if (!entry || typeof entry !== 'object') {
-    $('wiki-entry-content').innerHTML = `<div class="empty-state">Entrada de Lunaris vacía.</div>`;
-    return;
-  }
+function renderLunarisCharacterEntry(entry) {
+  const info = entry.info || {};
+  const name = String(info.name || entry.name || 'Personaje');
+  const defaultCostume = Array.isArray(entry.costumes)
+    ? entry.costumes.find((c) => c.isDefault) || entry.costumes[0]
+    : null;
+  const avatarIcon = defaultCostume?.icon ? lunarisAsset('avataricon', defaultCostume.icon) : '';
+  const gachaImg = defaultCostume?.gachaImg ? lunarisAsset('gachaimg', defaultCostume.gachaImg) : '';
 
-  const name = String(entry.enName || entry.name || entry.title || 'Sin nombre');
-  const iconUrl = resolveLunarisIconUrl(
-    entry.icon || entry.iconName || entry.avatarIcon || entry.gachaIcon || ''
-  );
-  const desc =
-    entry.desc ||
-    entry.description ||
-    entry.fetter?.detail ||
-    entry.info?.detail ||
-    entry.lore ||
-    '';
-
-  const rarityNum = Number(entry.qualityType || entry.rank || entry.rarity || 0);
   const tags = [`Lunaris v${lunarisVersion}`];
-  if (rarityNum >= 1 && rarityNum <= 5) tags.push(`${rarityNum}★`);
-  if (entry.element || entry.vision) tags.push(String(entry.element || entry.vision));
-  if (entry.weapon || entry.weaponType) tags.push(String(entry.weapon || entry.weaponType));
-  if (entry.type || entry.materialType || entry.category) {
-    tags.push(String(entry.type || entry.materialType || entry.category));
-  }
+  if (info.rarity) tags.push(`${info.rarity}★`);
+  if (info.element && info.element !== 'None') tags.push(String(info.element));
+  if (info.weapon) tags.push(String(info.weapon));
+  const tagsHtml = tags.map((t) => `<span class="badge badge-archived">${escapeHtml(t)}</span>`).join('');
 
-  const tagsHtml = tags
-    .map((t) => `<span class="badge badge-archived">${escapeHtml(t)}</span>`)
-    .join('');
-
-  const sections = [];
-
-  // 1. Datos generales / Stats base
+  // --- TAB 1: INFORMACIÓN GENERAL ---
   const kvRows = [];
   const addKv = (k, v) => {
     if (v === undefined || v === null || v === '') return;
@@ -2713,202 +2799,611 @@ function renderLunarisEntry(entry, category) {
       </div>
     `);
   };
-
-  addKv('Título', entry.fetter?.title || entry.title || entry.subTitle);
-  addKv('Región / Afiliación', entry.fetter?.native || entry.region || entry.affiliation);
-  addKv('Constelación', entry.fetter?.constellation || entry.constellationName);
-  addKv('Elemento', entry.element || entry.vision);
-  addKv('Arma', entry.weapon || entry.weaponType);
-  addKv('Rareza', rarityNum >= 1 && rarityNum <= 5 ? `${rarityNum}★` : '');
-  addKv('HP Base', entry.baseHP ?? entry.hpBase);
-  addKv('ATQ Base', entry.baseATK ?? entry.attackBase ?? entry.atkBase);
-  addKv('DEF Base', entry.baseDEF ?? entry.defenseBase ?? entry.defBase);
-  addKv('Substat', entry.substat || entry.subStat || entry.specialized);
-
-  if (kvRows.length > 0) {
-    sections.push(`
-      <section class="wiki-section">
-        <h4 class="wiki-section-title">Información general</h4>
-        <div class="wiki-kv-grid">${kvRows.join('')}</div>
-      </section>
-    `);
+  addKv('Título', info.title);
+  addKv('Afiliación', info.affiliation);
+  addKv('Constelación', info.constellation);
+  addKv('Cumpleaños', info.birthday);
+  addKv('Elemento', info.element);
+  addKv('Arma', info.weapon);
+  addKv('Rareza', info.rarity ? `${info.rarity}★` : '');
+  if (info.cv) {
+    addKv('CV (EN)', info.cv.EN);
+    addKv('CV (JP)', info.cv.JP);
+    addKv('CV (CHS)', info.cv.CHS);
+    addKv('CV (KR)', info.cv.KR);
   }
 
-  // 2. Habilidades / Talentos (Personajes)
-  const skillsHtml = renderLunarisSubcards(
-    entry.skills || entry.talents || entry.combat || entry.skillList
-  );
-  if (skillsHtml) {
-    sections.push(`
+  let statsTableHtml = '';
+  if (Array.isArray(info.attributes) && info.attributes.length > 0) {
+    const sample = info.attributes[info.attributes.length - 1] || {};
+    const extraKey = Object.keys(sample).find(
+      (k) => !['level', 'ascension', 'hp', 'atk', 'def'].includes(k)
+    );
+    const milestones = info.attributes.filter((a) =>
+      [1, 20, 40, 50, 60, 70, 80, 90].includes(Number(a.level))
+    );
+    const rowsToShow = milestones.length > 0 ? milestones : info.attributes.slice(0, 10);
+    statsTableHtml = `
       <section class="wiki-section">
-        <h4 class="wiki-section-title">Talentos / Habilidades</h4>
-        ${skillsHtml}
+        <h4 class="wiki-section-title">Estadísticas base por nivel</h4>
+        <div class="wiki-table-wrap">
+          <table class="wiki-data-table">
+            <thead>
+              <tr>
+                <th>Nivel</th>
+                <th>Asc.</th>
+                <th>HP</th>
+                <th>ATQ</th>
+                <th>DEF</th>
+                ${extraKey ? `<th>${escapeHtml(extraKey)}</th>` : ''}
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsToShow
+                .map(
+                  (a) => `
+                <tr>
+                  <td>Nv.${escapeHtml(String(a.level))}</td>
+                  <td>A${escapeHtml(String(a.ascension ?? 0))}</td>
+                  <td>${escapeHtml(String(Math.round(Number(a.hp || 0))))}</td>
+                  <td>${escapeHtml(String(Math.round(Number(a.atk || 0))))}</td>
+                  <td>${escapeHtml(String(Math.round(Number(a.def || 0))))}</td>
+                  ${extraKey ? `<td>${escapeHtml(String(a[extraKey] ?? '—'))}</td>` : ''}
+                </tr>
+              `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
       </section>
-    `);
+    `;
   }
 
-  // 3. Pasivas
-  const passivesHtml = renderLunarisSubcards(
-    entry.passives || entry.passive || entry.inherent || entry.passiveList
-  );
-  if (passivesHtml) {
-    sections.push(`
-      <section class="wiki-section">
-        <h4 class="wiki-section-title">Talentos pasivos</h4>
-        ${passivesHtml}
-      </section>
-    `);
-  }
+  const ascChips = renderMaterialMapChips(entry.ascension);
+  const talentChips = renderMaterialMapChips(entry.skills?.leveling);
 
-  // 4. Constelaciones
-  const constHtml = renderLunarisSubcards(
-    entry.constellations || entry.constellation || entry.constellationList,
-    'C'
-  );
-  if (constHtml) {
-    sections.push(`
+  const tabInfoHtml = `
+    <div class="wiki-char-hero">
+      <div class="wiki-char-watermark">${escapeHtml(name)}</div>
+      ${
+        avatarIcon
+          ? `<img class="wiki-char-hero-avatar" src="${escapeHtml(avatarIcon)}" alt="${escapeHtml(name)}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
+          : ''
+      }
+      <h3 class="wiki-char-hero-name">${escapeHtml(name)}</h3>
+      <div class="wiki-tag-list" style="position:relative; z-index:1; justify-content:center;">${tagsHtml}</div>
+      ${info.description ? `<div class="wiki-char-hero-quote">${formatLunarisRichText(info.description)}</div>` : ''}
+    </div>
+
+    ${
+      kvRows.length
+        ? `<section class="wiki-section"><h4 class="wiki-section-title">Perfil</h4><div class="wiki-kv-grid">${kvRows.join('')}</div></section>`
+        : ''
+    }
+    ${statsTableHtml}
+    ${
+      ascChips
+        ? `<section class="wiki-section"><h4 class="wiki-section-title">Materiales de ascensión</h4><div class="wiki-mat-chips">${ascChips}</div></section>`
+        : ''
+    }
+    ${
+      talentChips
+        ? `<section class="wiki-section"><h4 class="wiki-section-title">Materiales de talentos</h4><div class="wiki-mat-chips">${talentChips}</div></section>`
+        : ''
+    }
+  `;
+
+  // --- TAB 2: HABILIDADES Y PASIVAS ---
+  const skillKeys = [
+    ['normalattack', 'Ataque Normal'],
+    ['elementalskill', 'Habilidad Elemental'],
+    ['elementalburst', 'Habilidad Definitiva']
+  ];
+  const activeSkillsHtml = skillKeys
+    .map(([key, kindLabel]) => {
+      const sk = entry.skills?.[key];
+      if (!sk) return '';
+      const icon = lunarisAsset('skills', sk.icon);
+      return `
+        <div class="wiki-subcard" style="flex-direction:column;">
+          <div style="display:flex; gap:10px; align-items:flex-start; width:100%;">
+            ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <div style="flex:1; min-width:0;">
+              <div style="font-weight:700; margin-bottom:2px;">${escapeHtml(sk.name || kindLabel)}</div>
+              <div class="small muted" style="margin-bottom:6px;">${escapeHtml(kindLabel)}</div>
+              <div class="wiki-rich-text">${formatLunarisRichText(sk.description || '')}</div>
+            </div>
+          </div>
+          ${renderSkillMultipliersTable(sk.multipliers)}
+        </div>
+      `;
+    })
+    .filter(Boolean)
+    .join('');
+
+  const passivesList = entry.passives ? Object.values(entry.passives).filter(Boolean) : [];
+  const passivesHtml = passivesList
+    .map((p) => {
+      const icon = lunarisAsset('skills', p.icon);
+      return `
+        <div class="wiki-subcard">
+          ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(p.name || 'Pasiva')}</div>
+            <div class="wiki-rich-text">${formatLunarisRichText(p.description || '')}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const hyperlinksHtml = Array.isArray(entry.hyperlinks) && entry.hyperlinks.length > 0
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Términos y mecánicas</h4>
+        <div class="wiki-item-list">
+          ${entry.hyperlinks
+            .map(
+              (h) => `
+            <div class="wiki-subcard">
+              <div style="flex:1;">
+                <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(h.name || '')}</div>
+                <div class="wiki-rich-text">${formatLunarisRichText(h.description || '')}</div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </section>
+    `
+    : '';
+
+  const tabSkillsHtml = `
+    ${activeSkillsHtml ? `<section class="wiki-section"><h4 class="wiki-section-title">Talentos de combate</h4><div class="wiki-item-list">${activeSkillsHtml}</div></section>` : ''}
+    ${passivesHtml ? `<section class="wiki-section"><h4 class="wiki-section-title">Talentos pasivos</h4><div class="wiki-item-list">${passivesHtml}</div></section>` : ''}
+    ${hyperlinksHtml}
+  `;
+
+  // --- TAB 3: CONSTELACIONES ---
+  const constEntries = entry.constellations ? Object.values(entry.constellations).filter(Boolean) : [];
+  const tabConstHtml = constEntries.length
+    ? `
       <section class="wiki-section">
         <h4 class="wiki-section-title">Constelaciones</h4>
-        ${constHtml}
+        <div class="wiki-item-list">
+          ${constEntries
+            .map((c, idx) => {
+              const icon = lunarisAsset('skills', c.icon);
+              return `
+                <div class="wiki-subcard">
+                  ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-weight:700; margin-bottom:4px;">C${idx + 1} · ${escapeHtml(c.name || '')}</div>
+                    <div class="wiki-rich-text">${formatLunarisRichText(c.description || '')}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
       </section>
-    `);
-  }
+    `
+    : '<div class="small muted">Sin constelaciones disponibles.</div>';
 
-  // 5. Refinamientos / Pasiva de arma
-  const affixSrc = entry.affix || entry.refinements || entry.skillAffix || entry.weaponPassive;
-  if (affixSrc) {
-    const affixCards = [];
-    if (Array.isArray(affixSrc)) {
-      affixSrc.forEach((af, i) => {
-        if (typeof af === 'string') {
-          affixCards.push({ name: `R${i + 1}`, desc: af });
-        } else if (af && typeof af === 'object') {
-          affixCards.push({
-            name: af.name ? `${af.name} (R${i + 1})` : `R${i + 1}`,
-            desc: af.desc || af.description || af.effect || ''
-          });
-        }
-      });
-    } else if (typeof affixSrc === 'object') {
-      const afName = affixSrc.name || affixSrc.title || 'Efecto pasivo';
-      const levels = toArrayEntries(affixSrc.upgrade || affixSrc.levels || affixSrc.desc || affixSrc.list);
-      if (levels.length > 0) {
-        levels.forEach((lvl, i) => {
-          const d = typeof lvl === 'string' ? lvl : lvl.desc || lvl.description || '';
-          affixCards.push({ name: `${afName} · R${i + 1}`, desc: d });
-        });
-      } else if (affixSrc.desc || affixSrc.description) {
-        affixCards.push({ name: afName, desc: affixSrc.desc || affixSrc.description });
+  // --- TAB 4: VESTUARIOS Y ECO ---
+  const costumesHtml = Array.isArray(entry.costumes) && entry.costumes.length > 0
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Vestuarios</h4>
+        <div class="wiki-item-list">
+          ${entry.costumes
+            .map((cos) => {
+              const icon = lunarisAsset('avataricon', cos.icon);
+              return `
+                <div class="wiki-subcard">
+                  ${icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                  <div style="flex:1; min-width:0;">
+                    <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(cos.name || 'Vestuario')}</div>
+                    <div class="wiki-rich-text">${formatLunarisRichText(cos.description || '')}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+    `
+    : '';
+
+  const echo = entry.envisagedEcho && entry.envisagedEcho.name ? entry.envisagedEcho : null;
+  const echoHtml = echo
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Eco (Envisaged Echo)</h4>
+        <div class="wiki-subcard">
+          ${echo.icon ? `<img class="wiki-subcard-icon" src="${escapeHtml(lunarisAsset('items', echo.icon))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div style="flex:1; min-width:0;">
+            <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(echo.name)}</div>
+            <div class="wiki-rich-text">${formatLunarisRichText(echo.description || '')}</div>
+          </div>
+        </div>
+      </section>
+    `
+    : '';
+
+  const tabCostumesHtml = costumesHtml + echoHtml || '<div class="small muted">Sin vestuarios ni ecos registrados.</div>';
+
+  // --- TAB 5: HISTORIAS ---
+  const storiesList = entry.stories ? Object.values(entry.stories).filter((s) => s?.storyText) : [];
+  const tabStoriesHtml = storiesList.length
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Historias (${storiesList.length})</h4>
+        <div class="wiki-item-list">
+          ${storiesList
+            .map(
+              (st) => `
+            <div class="wiki-subcard">
+              <div style="flex:1; min-width:0;">
+                <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(st.storyTitle || 'Historia')}</div>
+                <div class="wiki-rich-text">${formatLunarisRichText(st.storyText || '')}</div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </section>
+    `
+    : '<div class="small muted">Sin historias disponibles.</div>';
+
+  // --- TAB 6: FRASES (VOICELINES) ---
+  const quotesList = entry.quotes ? Object.values(entry.quotes).filter((q) => q?.quoteText) : [];
+  const tabQuotesHtml = quotesList.length
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Frases / Voicelines (${quotesList.length})</h4>
+        <div class="wiki-item-list">
+          ${quotesList
+            .map(
+              (q) => `
+            <div class="wiki-subcard">
+              <div style="flex:1; min-width:0;">
+                <div style="font-weight:700; margin-bottom:4px;">${escapeHtml(q.quoteTitle || 'Frase')}</div>
+                <div class="wiki-rich-text">${formatLunarisRichText(q.quoteText || '')}</div>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </section>
+    `
+    : '<div class="small muted">Sin frases disponibles.</div>';
+
+  // --- TAB 7: IMÁGENES / ASSETS (ENLACES REMOTOS, SIN DESCARGAR) ---
+  const assetItems = [];
+  if (gachaImg) assetItems.push({ label: 'Splash Art (Gacha)', url: gachaImg });
+  if (avatarIcon) assetItems.push({ label: 'Retrato (Avatar Icon)', url: avatarIcon });
+  if (defaultCostume?.sideIcon) {
+    assetItems.push({ label: 'Ícono Lateral', url: lunarisAsset('avatarside', defaultCostume.sideIcon) });
+  }
+  if (Array.isArray(entry.costumes)) {
+    entry.costumes.forEach((cos) => {
+      if (!cos.isDefault && cos.gachaImg) {
+        assetItems.push({ label: cos.name || 'Splash Vestuario', url: lunarisAsset('gachaimg', cos.gachaImg) });
       }
-    }
-    const affixHtml = renderLunarisSubcards(affixCards);
-    if (affixHtml) {
-      sections.push(`
+    });
+  }
+  const tabAssetsHtml = assetItems.length
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Imágenes oficiales (carga remota)</h4>
+        <div class="wiki-assets-grid">
+          ${assetItems
+            .map(
+              (a) => `
+            <div class="wiki-asset-card">
+              <img src="${escapeHtml(a.url)}" alt="${escapeHtml(a.label)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.wiki-asset-card').style.display='none'" />
+              <span class="wiki-asset-label">${escapeHtml(a.label)}</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      </section>
+    `
+    : '<div class="small muted">Sin imágenes adicionales.</div>';
+
+  const tabs = [
+    { id: 'info', label: 'Información', html: tabInfoHtml },
+    { id: 'skills', label: 'Habilidades', html: tabSkillsHtml },
+    { id: 'const', label: 'Constelaciones', html: tabConstHtml },
+    { id: 'costumes', label: 'Vestuarios / Eco', html: tabCostumesHtml },
+    { id: 'stories', label: 'Historias', html: tabStoriesHtml },
+    { id: 'quotes', label: 'Frases', html: tabQuotesHtml },
+    { id: 'assets', label: 'Imágenes', html: tabAssetsHtml }
+  ];
+
+  $('wiki-entry-content').innerHTML = `
+    <article class="wiki-article-card">
+      <div class="wiki-detail-tabs" role="tablist">
+        ${tabs
+          .map(
+            (t, i) => `
+          <button type="button" class="wiki-detail-tab ${i === 0 ? 'active' : ''}" data-char-tab="${t.id}">
+            ${escapeHtml(t.label)}
+          </button>
+        `
+          )
+          .join('')}
+      </div>
+
+      ${tabs
+        .map(
+          (t, i) => `
+        <div class="wiki-detail-panel ${i === 0 ? '' : 'hidden'}" data-char-panel="${t.id}">
+          <div style="display:flex; flex-direction:column; gap:14px;">${t.html}</div>
+        </div>
+      `
+        )
+        .join('')}
+    </article>
+  `;
+}
+
+function renderLunarisEntry(entry, category) {
+  if (!entry || typeof entry !== 'object') {
+    $('wiki-entry-content').innerHTML = `<div class="empty-state">Entrada de Lunaris vacía.</div>`;
+    return;
+  }
+
+  // 1. PERSONAJES (ficha completa con pestañas)
+  if (category === 'char' || entry.info?.attributes || entry.skills?.normalattack) {
+    renderLunarisCharacterEntry(entry);
+    return;
+  }
+
+  // 2. ARTEFACTOS (esquema: entry.info = { setName, setIcon, qualityType, setBonuses, pieces })
+  if (category === 'artifact' || entry.info?.setName) {
+    const info = entry.info || entry;
+    const iconUrl = lunarisAsset('artifacts', info.setIcon);
+    const bonuses = info.setBonuses || {};
+    const bonusCards = Object.entries(bonuses)
+      .map(([k, v]) => {
+        const desc = typeof v === 'string' ? v : v?.description || '';
+        if (!desc) return '';
+        return `
+          <div class="wiki-subcard">
+            <div style="flex:1;">
+              <div style="font-weight:700; margin-bottom:4px;">Conjunto (${escapeHtml(k)})</div>
+              <div class="wiki-rich-text">${formatLunarisRichText(desc)}</div>
+            </div>
+          </div>
+        `;
+      })
+      .filter(Boolean)
+      .join('');
+
+    const pieces = info.pieces ? Object.values(info.pieces).filter(Boolean) : [];
+    const piecesHtml = pieces
+      .map((p) => {
+        const pIcon = lunarisAsset('artifacts', p.icon);
+        return `
+          <div class="wiki-subcard">
+            ${pIcon ? `<img class="wiki-subcard-icon" src="${escapeHtml(pIcon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <div style="flex:1; font-weight:600; align-self:center;">${escapeHtml(p.name || '')}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    $('wiki-entry-content').innerHTML = `
+      <article class="wiki-article-card">
+        <div class="wiki-article-head">
+          ${iconUrl ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div class="wiki-article-title-wrap">
+            <h3>${escapeHtml(info.setName || 'Artefacto')}</h3>
+            <div class="wiki-tag-list">
+              <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
+              ${info.qualityType ? `<span class="badge badge-archived">${escapeHtml(String(info.qualityType))}★</span>` : ''}
+            </div>
+          </div>
+        </div>
+        ${bonusCards ? `<section class="wiki-section"><h4 class="wiki-section-title">Efectos del conjunto</h4><div class="wiki-item-list">${bonusCards}</div></section>` : ''}
+        ${piecesHtml ? `<section class="wiki-section"><h4 class="wiki-section-title">Piezas del set</h4><div class="wiki-item-list">${piecesHtml}</div></section>` : ''}
+      </article>
+    `;
+    return;
+  }
+
+  // 3. ARMAS (esquema: name, qualityType, weaponType, weaponDesc, weaponIcon, stats, passive, ascension)
+  if (category === 'weapon' || entry.weaponIcon) {
+    const iconUrl = lunarisAsset('weaponicon', entry.weaponIcon);
+    const statsObj = entry.stats || {};
+    const statLevels = ['1', '20', '40', '50', '60', '70', '80', '90'].filter((lv) => statsObj[lv]);
+    const sampleStat = statsObj['90'] || statsObj[statLevels[statLevels.length - 1]] || {};
+    const subKey = Object.keys(sampleStat).find((k) => k !== 'atk');
+
+    const statsTableHtml = statLevels.length
+      ? `
         <section class="wiki-section">
-          <h4 class="wiki-section-title">Pasiva y Refinamientos</h4>
-          ${affixHtml}
+          <h4 class="wiki-section-title">Estadísticas por nivel</h4>
+          <div class="wiki-table-wrap">
+            <table class="wiki-data-table">
+              <thead><tr><th>Nivel</th><th>ATQ Base</th>${subKey ? `<th>${escapeHtml(subKey)}</th>` : ''}</tr></thead>
+              <tbody>
+                ${statLevels
+                  .map(
+                    (lv) => `
+                  <tr>
+                    <td>Nv.${lv}</td>
+                    <td>${escapeHtml(String(Math.round(Number(statsObj[lv]?.atk || 0))))}</td>
+                    ${subKey ? `<td>${escapeHtml(String(statsObj[lv]?.[subKey] ?? '—'))}</td>` : ''}
+                  </tr>
+                `
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
         </section>
-      `);
-    }
+      `
+      : '';
+
+    const refs = entry.passive?.refinements ? Object.entries(entry.passive.refinements) : [];
+    const passiveHtml = refs.length
+      ? `
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Pasiva · ${escapeHtml(entry.passive.name || '')}</h4>
+          <div class="wiki-item-list">
+            ${refs
+              .map(
+                ([r, obj]) => `
+              <div class="wiki-subcard">
+                <div style="flex:1;">
+                  <div style="font-weight:700; margin-bottom:4px;">Refinamiento R${escapeHtml(r)}</div>
+                  <div class="wiki-rich-text">${formatLunarisRichText(obj?.description || '')}</div>
+                </div>
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </section>
+      `
+      : '';
+
+    const ascHtml = Array.isArray(entry.ascension) && entry.ascension.length > 0
+      ? `
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">Materiales de ascensión</h4>
+          <div class="wiki-mat-chips">
+            ${entry.ascension
+              .map(
+                (a) => `
+              <span class="wiki-mat-chip">
+                ${a.icon ? `<img src="${escapeHtml(lunarisAsset('items', a.icon))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+                <span>×${escapeHtml(Number(a.count || 0).toLocaleString('es-AR'))}</span>
+              </span>
+            `
+              )
+              .join('')}
+          </div>
+        </section>
+      `
+      : '';
+
+    $('wiki-entry-content').innerHTML = `
+      <article class="wiki-article-card">
+        <div class="wiki-article-head">
+          ${iconUrl ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div class="wiki-article-title-wrap">
+            <h3>${escapeHtml(entry.name || 'Arma')}</h3>
+            <div class="wiki-tag-list">
+              <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
+              ${entry.qualityType ? `<span class="badge badge-archived">${escapeHtml(String(entry.qualityType))}★</span>` : ''}
+              ${entry.weaponType ? `<span class="badge badge-archived">${escapeHtml(entry.weaponType)}</span>` : ''}
+            </div>
+            ${entry.weaponDesc ? `<div class="wiki-rich-text muted">${formatLunarisRichText(entry.weaponDesc)}</div>` : ''}
+          </div>
+        </div>
+        ${statsTableHtml}
+        ${passiveHtml}
+        ${ascHtml}
+      </article>
+    `;
+    return;
   }
 
-  // 6. Artefactos: Efectos de conjunto (2pc / 4pc) y piezas
-  const setBonusBlocks = [];
-  if (entry.twoPiece || entry['2pc']) {
-    setBonusBlocks.push({ name: '2-Piece Bonus', desc: entry.twoPiece || entry['2pc'] });
-  }
-  if (entry.fourPiece || entry['4pc']) {
-    setBonusBlocks.push({ name: '4-Piece Bonus', desc: entry.fourPiece || entry['4pc'] });
-  }
-  const affixList = entry.setBonus || entry.bonuses || entry.affixList;
-  if (affixList) {
-    if (Array.isArray(affixList)) {
-      affixList.forEach((b, i) => {
-        if (typeof b === 'string') {
-          setBonusBlocks.push({ name: i === 0 ? '2-Piece Bonus' : '4-Piece Bonus', desc: b });
-        } else if (b && typeof b === 'object') {
-          setBonusBlocks.push({
-            name: b.name || (i === 0 ? '2-Piece Bonus' : '4-Piece Bonus'),
-            desc: b.desc || b.description || b.effect || ''
-          });
-        }
-      });
-    } else if (typeof affixList === 'object') {
-      Object.entries(affixList).forEach(([k, v]) => {
-        if (typeof v === 'string') setBonusBlocks.push({ name: `${k}-Piece Bonus`, desc: v });
-      });
-    }
-  }
-  if (setBonusBlocks.length > 0) {
-    sections.push(`
-      <section class="wiki-section">
-        <h4 class="wiki-section-title">Efectos del conjunto</h4>
-        ${renderLunarisSubcards(setBonusBlocks)}
-      </section>
-    `);
-  }
-
-  const piecesHtml = renderLunarisSubcards(entry.pieces || entry.set || entry.suit);
-  if (piecesHtml) {
-    sections.push(`
-      <section class="wiki-section">
-        <h4 class="wiki-section-title">Piezas del set</h4>
-        ${piecesHtml}
-      </section>
-    `);
-  }
-
-  // 7. Fuentes / Obtención (Materiales / Enemigos)
-  const sourcesHtml = renderLunarisSubcards(entry.source || entry.sources || entry.obtain);
-  if (sourcesHtml) {
-    sections.push(`
-      <section class="wiki-section">
-        <h4 class="wiki-section-title">Cómo obtenerlo / Fuentes</h4>
-        ${sourcesHtml}
-      </section>
-    `);
-  }
-
-  // 8. Respaldo genérico si no hubo secciones estructuradas (para cualquier categoría nueva)
-  if (sections.length === 0) {
-    const fallbackRows = Object.entries(entry)
-      .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
-      .slice(0, 20)
-      .map(
-        ([k, v]) => `
+  // 4. ENEMIGOS (esquema: name, specialName, subType, description, icon, elementalRes, variants, rewards)
+  if (category === 'monster' || entry.elementalRes) {
+    const iconUrl = lunarisAsset('monstericon', entry.icon);
+    const resRows = entry.elementalRes
+      ? Object.entries(entry.elementalRes)
+          .map(
+            ([el, val]) => `
           <div class="wiki-kv-row">
-            <span class="wiki-kv-key">${escapeHtml(k)}</span>
-            <span class="wiki-kv-val">${formatLunarisRichText(String(v))}</span>
+            <span class="wiki-kv-key">${escapeHtml(el.toUpperCase())}</span>
+            <span class="wiki-kv-val">${escapeHtml(`${Math.round(Number(val) * 100)}%`)}</span>
           </div>
         `
-      )
-      .join('');
-    if (fallbackRows) {
-      sections.push(`
+          )
+          .join('')
+      : '';
+
+    const rewardsHtml = Array.isArray(entry.rewards) && entry.rewards.length > 0
+      ? `
         <section class="wiki-section">
-          <h4 class="wiki-section-title">Detalles (${escapeHtml(category)})</h4>
-          <div class="wiki-kv-grid">${fallbackRows}</div>
+          <h4 class="wiki-section-title">Recompensas / Drops</h4>
+          <div class="wiki-mat-chips">
+            ${entry.rewards
+              .map(
+                (rid) => `
+              <span class="wiki-mat-chip">
+                <img src="${escapeHtml(lunarisAsset('items', `UI_ItemIcon_${rid}`))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                <span>#${escapeHtml(String(rid))}</span>
+              </span>
+            `
+              )
+              .join('')}
+          </div>
         </section>
-      `);
-    }
+      `
+      : '';
+
+    $('wiki-entry-content').innerHTML = `
+      <article class="wiki-article-card">
+        <div class="wiki-article-head">
+          ${iconUrl ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+          <div class="wiki-article-title-wrap">
+            <h3>${escapeHtml(entry.name || 'Enemigo')}</h3>
+            <div class="wiki-tag-list">
+              <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
+              ${entry.subType ? `<span class="badge badge-archived">${escapeHtml(entry.subType)}</span>` : ''}
+              ${entry.specialName ? `<span class="badge badge-archived">${escapeHtml(entry.specialName)}</span>` : ''}
+            </div>
+            ${entry.description ? `<div class="wiki-rich-text muted">${formatLunarisRichText(entry.description)}</div>` : ''}
+          </div>
+        </div>
+        ${resRows ? `<section class="wiki-section"><h4 class="wiki-section-title">Resistencias elementales</h4><div class="wiki-kv-grid">${resRows}</div></section>` : ''}
+        ${rewardsHtml}
+      </article>
+    `;
+    return;
   }
+
+  // 5. MATERIALES (esquema embebido de materiallist.json: enName, enDescription, enSources, icon, qualityType, type)
+  const iconUrl = lunarisAsset('items', entry.icon);
+  const sources = Array.isArray(entry.enSources) ? entry.enSources.filter(Boolean) : [];
+  const sourcesHtml = sources.length
+    ? `
+      <section class="wiki-section">
+        <h4 class="wiki-section-title">Cómo obtenerlo</h4>
+        <div class="wiki-item-list">
+          ${sources.map((s) => `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(s)}</div></div>`).join('')}
+        </div>
+      </section>
+    `
+    : '';
 
   $('wiki-entry-content').innerHTML = `
     <article class="wiki-article-card">
       <div class="wiki-article-head">
-        ${
-          iconUrl
-            ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`
-            : ''
-        }
+        ${iconUrl ? `<img class="wiki-article-icon" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
         <div class="wiki-article-title-wrap">
-          <h3>${escapeHtml(name)}</h3>
-          ${tagsHtml ? `<div class="wiki-tag-list">${tagsHtml}</div>` : ''}
-          ${desc ? `<div class="wiki-rich-text muted">${formatLunarisRichText(desc)}</div>` : ''}
+          <h3>${escapeHtml(entry.enName || entry.name || 'Material')}</h3>
+          <div class="wiki-tag-list">
+            <span class="badge badge-archived">Lunaris v${escapeHtml(lunarisVersion)}</span>
+            ${entry.qualityType ? `<span class="badge badge-archived">${escapeHtml(String(entry.qualityType))}★</span>` : ''}
+            ${entry.type ? `<span class="badge badge-archived">${escapeHtml(entry.type)}</span>` : ''}
+          </div>
+          ${entry.enDescription ? `<div class="wiki-rich-text muted">${formatLunarisRichText(entry.enDescription)}</div>` : ''}
         </div>
       </div>
-
-      ${sections.join('') || '<div class="small muted">Esta entrada no tiene datos adicionales disponibles.</div>'}
+      ${sourcesHtml}
     </article>
   `;
 }
@@ -3030,6 +3525,15 @@ $('wiki-results-grid').addEventListener('click', (e) => {
   }
   const card = e.target.closest('[data-wiki-entry-id]');
   if (card) openWikiEntry(card.dataset.wikiEntryId);
+});
+
+$('wiki-entry-content').addEventListener('click', (e) => {
+  const tabBtn = e.target.closest('[data-char-tab]');
+  if (!tabBtn) return;
+  const target = tabBtn.dataset.charTab;
+  const root = $('wiki-entry-content');
+  root.querySelectorAll('[data-char-tab]').forEach((b) => b.classList.toggle('active', b === tabBtn));
+  root.querySelectorAll('[data-char-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.charPanel !== target));
 });
 
 $('btn-wiki-back').addEventListener('click', () => {
