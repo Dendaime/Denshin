@@ -2102,7 +2102,7 @@ try {
 function renderAssetIcon(key, extraClass = '') {
   const url = officialAssets[key];
   if (!url) return '';
-  return `<img class="game-icon ${extraClass}" src="${escapeHtml(url)}" alt="" loading="lazy" />`;
+  return `<img class="game-icon ${extraClass}" src="${escapeHtml(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />`;
 }
 
 function hydrateStaticAssetIcons() {

@@ -2181,3 +2181,15 @@ body.has-wallpaper .diary-kpi-box {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ========================================================================== */
+/* GRILLAS EQUILIBRADAS (2x2 PARA 4 TARJETAS, 2x1 PARA 2 TARJETAS)            */
+/* ========================================================================== */
+@media (min-width: 769px) {
+  .general-grid:has(> :nth-child(4):last-child),
+  .general-grid:has(> :nth-child(2):last-child),
+  .history-stats-grid:has(> :nth-child(4):last-child),
+  .history-stats-grid:has(> :nth-child(2):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
