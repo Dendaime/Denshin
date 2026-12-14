@@ -196,11 +196,12 @@ $('btn-logout').addEventListener('click', async () => {
 // CARGA DE DATOS DESDE SUPABASE
 // ============================================================================
 async function loadAllData() {
-  const [accRes, syncRes, charRes, acRes] = await Promise.all([
+  const [accRes, syncRes, charRes, acRes, diaryRes] = await Promise.all([
     supabase.from('accounts').select('*').order('sort_order', { ascending: true }).order('name', { ascending: true }),
     supabase.from('account_sync_status').select('*'),
     supabase.from('characters').select('*').order('name', { ascending: true }),
-    supabase.from('account_characters').select('*')
+    supabase.from('account_characters').select('*'),
+    supabase.from('account_diary_months').select('*').order('year', { ascending: false }).order('month', { ascending: false })
   ]);
 
   if (accRes.error) return showToast(`Error cargando cuentas: ${accRes.error.message}`);
@@ -213,6 +214,16 @@ async function loadAllData() {
   state.accountCharacters = new Map(
     (acRes.data || []).map((r) => [`${r.account_id}:${r.character_id}`, r])
   );
+
+  // Cargar meses del Diario del Viajero persistidos en Supabase
+  state.diaryCache.clear();
+  if (!diaryRes.error && Array.isArray(diaryRes.data)) {
+    for (const row of diaryRes.data) {
+      const list = state.diaryCache.get(row.account_id) || [];
+      list.push(row);
+      state.diaryCache.set(row.account_id, list);
+    }
+  }
 
   renderDashboardModule();
   renderAccountsModule();
@@ -1769,7 +1780,7 @@ $('btn-history-load-more').addEventListener('click', () => {
 });
 
 // ============================================================================
-// MÓDULO DIARIO DEL VIAJERO (HoYoLAB ysledgeros/month_info)
+// MÓDULO DIARIO DEL VIAJERO (PERSISTIDO EN SUPABASE + SYNC MANUAL HOYOLAB)
 // ============================================================================
 const MONTH_NAMES_ES = [
   '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -1784,16 +1795,23 @@ function formatNumberEs(n) {
   return Number(n || 0).toLocaleString('es-AR');
 }
 
+function getDiaryKey(year, month) {
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
 function syncDiaryAccountSelector() {
   const sel = $('diary-account-select');
   if (!sel) return;
 
+  // Mostrar cuentas que tengan HoYoLAB configurado O meses archivados en Supabase
   const eligible = state.accounts.filter(
-    (a) => a.uid && state.syncStatusMap.get(a.id)?.has_hoyolab_credentials
+    (a) =>
+      (a.uid && state.syncStatusMap.get(a.id)?.has_hoyolab_credentials) ||
+      (state.diaryCache.get(a.id)?.length || 0) > 0
   );
 
   if (eligible.length === 0) {
-    sel.innerHTML = `<option value="">Sin cuentas con HoYoLAB</option>`;
+    sel.innerHTML = `<option value="">Sin cuentas disponibles</option>`;
     state.diaryAccountId = '';
     return;
   }
@@ -1811,54 +1829,100 @@ function syncDiaryAccountSelector() {
 function renderDiaryModule() {
   syncDiaryAccountSelector();
   const container = $('diary-content');
+  const monthSel = $('diary-month-select');
 
   if (!state.diaryAccountId) {
+    monthSel.innerHTML = `<option value="0">Mes actual</option>`;
     container.innerHTML = `
       <div class="empty-state">
-        Configurá UID y cookies de HoYoLAB en alguna cuenta desde <strong>Cuentas</strong> para consultar tu Diario del Viajero.
+        Configurá UID y cookies de HoYoLAB en alguna cuenta desde <strong>Cuentas</strong> para consultar y archivar tu Diario del Viajero.
       </div>
     `;
     return;
   }
 
-  const cacheKey = `${state.diaryAccountId}:${state.diaryMonth}`;
-  const data = state.diaryCache.get(cacheKey);
+  const savedRows = state.diaryCache.get(state.diaryAccountId) || [];
+  const rowByKey = new Map(savedRows.map((r) => [getDiaryKey(r.year, r.month), r]));
 
-  if (!data) {
-    container.innerHTML = `
-      <div class="empty-state">
-        Tocá <strong>↻ Consultar Diario</strong> para traer tus ingresos de protogemas y mora desde HoYoLAB (solo lectura).
-      </div>
-    `;
-    return;
+  // Construir lista de opciones: todos los meses guardados en Supabase + meses recientes de HoYoLAB aún sin archivar
+  const now = new Date();
+  const currM = now.getMonth() + 1;
+  const currY = now.getFullYear();
+
+  const optionMap = new Map();
+  for (const r of savedRows) {
+    const k = getDiaryKey(r.year, r.month);
+    optionMap.set(k, {
+      key: k,
+      year: r.year,
+      month: r.month,
+      saved: true,
+      label: `${MONTH_NAMES_ES[r.month] || `Mes ${r.month}`} ${r.year}`
+    });
   }
 
-  // Poblar selector de meses disponibles
-  const monthSel = $('diary-month-select');
-  const months = Array.isArray(data.optional_month) && data.optional_month.length
-    ? data.optional_month
-    : [data.data_month || data.month].filter(Boolean);
+  // Asegurar que los últimos 3 meses (los que HoYoLAB permite consultar) siempre aparezcan disponibles
+  for (let offset = 0; offset < 3; offset++) {
+    let m = currM - offset;
+    let y = currY;
+    if (m <= 0) {
+      m += 12;
+      y -= 1;
+    }
+    const k = getDiaryKey(y, m);
+    if (!optionMap.has(k)) {
+      optionMap.set(k, {
+        key: k,
+        year: y,
+        month: m,
+        saved: false,
+        label: `${MONTH_NAMES_ES[m]} ${y} (sin archivar)`
+      });
+    }
+  }
 
-  monthSel.innerHTML = months
-    .slice()
-    .reverse()
-    .map((m) => `<option value="${m}">${MONTH_NAMES_ES[m] || `Mes ${m}`}</option>`)
+  const options = Array.from(optionMap.values()).sort((a, b) =>
+    b.year !== a.year ? b.year - a.year : b.month - a.month
+  );
+
+  monthSel.innerHTML = options
+    .map((o) => `<option value="${o.key}">${escapeHtml(o.label)}</option>`)
     .join('');
-  const activeMonth = data.data_month || data.month || months[months.length - 1] || 0;
-  monthSel.value = String(activeMonth);
 
-  const day = data.day_data || {};
-  const month = data.month_data || {};
-  const groups = Array.isArray(month.group_by)
-    ? month.group_by.slice().sort((a, b) => (b.num || 0) - (a.num || 0))
+  if (!state.diaryMonth || !optionMap.has(String(state.diaryMonth))) {
+    // Seleccionar el mes guardado más reciente si existe, si no el mes actual
+    state.diaryMonth = savedRows.length
+      ? getDiaryKey(savedRows[0].year, savedRows[0].month)
+      : options[0].key;
+  }
+  monthSel.value = String(state.diaryMonth);
+
+  const selectedOpt = optionMap.get(String(state.diaryMonth));
+  const row = rowByKey.get(String(state.diaryMonth));
+
+  // Total acumulado histórico guardado en Supabase para esta cuenta
+  const archivedTotalPrimos = savedRows.reduce((s, r) => s + Number(r.month_primogems || 0), 0);
+
+  if (!row) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <strong>${escapeHtml(selectedOpt?.label || 'Este mes')}</strong> todavía no está archivado en Supabase.
+        Tocá <strong>↻ Consultar Diario</strong> para traerlo de HoYoLAB y guardarlo para siempre.
+      </div>
+    `;
+    return;
+  }
+
+  const groups = Array.isArray(row.group_by)
+    ? row.group_by.slice().sort((a, b) => (b.num || 0) - (a.num || 0))
     : [];
 
-  const monthPrimos = Number(month.current_primogems || 0);
+  const monthPrimos = Number(row.month_primogems || 0);
   const monthWishes = (monthPrimos / 160).toFixed(1);
-  const dayPrimos = Number(day.current_primogems || 0);
+  const dayPrimos = Number(row.day_primogems || 0);
 
-  const primoRate = Number(month.primogems_rate ?? 0);
-  const moraRate = Number(month.mora_rate ?? 0);
+  const primoRate = Number(row.primogems_rate ?? 0);
+  const moraRate = Number(row.mora_rate ?? 0);
 
   const formatRate = (rate) => {
     if (!rate) return '<span class="muted">Sin cambio vs. mes anterior</span>';
@@ -1887,25 +1951,53 @@ function renderDiaryModule() {
         .join('')
     : `<div class="small muted">Sin ingresos de protogemas registrados en este mes.</div>`;
 
+  const syncedLabel = row.synced_at
+    ? new Date(row.synced_at).toLocaleString('es-AR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : '—';
+
+  const monthTitle = `${MONTH_NAMES_ES[row.month] || `Mes ${row.month}`} ${row.year}`;
+
   container.innerHTML = `
+    <div class="summary-grid">
+      <div class="summary-card">
+        <div class="summary-label">Meses archivados</div>
+        <div class="summary-value">${savedRows.length}</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Histórico guardado</div>
+        <div class="summary-value">${formatNumberEs(archivedTotalPrimos)}</div>
+        <div class="summary-foot">≈ ${(archivedTotalPrimos / 160).toFixed(1)} deseos totales</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Última actualización</div>
+        <div class="summary-value" style="font-size:1.02rem; margin-top:8px;">${escapeHtml(syncedLabel)}</div>
+      </div>
+    </div>
+
     <div class="diary-grid">
       <article class="diary-card">
-        <h3>Resumen de hoy</h3>
+        <h3>Resumen del último día consultado</h3>
         <div class="diary-kpi-row">
           <div class="diary-kpi-box">
-            <div class="summary-label">Protogemas hoy</div>
+            <div class="summary-label">Protogemas del día</div>
             <div class="diary-kpi-num">${formatNumberEs(dayPrimos)}</div>
             <div class="small muted">≈ ${(dayPrimos / 160).toFixed(2)} deseos</div>
           </div>
           <div class="diary-kpi-box">
-            <div class="summary-label">Mora hoy</div>
-            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(day.current_mora)}</div>
+            <div class="summary-label">Mora del día</div>
+            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(row.day_mora)}</div>
           </div>
         </div>
       </article>
 
       <article class="diary-card">
-        <h3>Total de ${escapeHtml(MONTH_NAMES_ES[activeMonth] || 'este mes')}</h3>
+        <h3>Total de ${escapeHtml(monthTitle)}</h3>
         <div class="diary-kpi-row">
           <div class="diary-kpi-box">
             <div class="summary-label">Protogemas del mes</div>
@@ -1914,30 +2006,28 @@ function renderDiaryModule() {
           </div>
           <div class="diary-kpi-box">
             <div class="summary-label">Mora del mes</div>
-            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(month.current_mora)}</div>
+            <div class="diary-kpi-num" style="color:var(--text)">${formatNumberEs(row.month_mora)}</div>
             <div class="small muted">${formatRate(moraRate)}</div>
           </div>
         </div>
       </article>
 
       <article class="diary-card diary-card-full">
-        <h3>Desglose de ingresos de protogemas (${escapeHtml(MONTH_NAMES_ES[activeMonth] || 'Mes')})</h3>
+        <h3>Desglose de ingresos de protogemas (${escapeHtml(monthTitle)})</h3>
         <div class="diary-sources-list">${sourcesHtml}</div>
       </article>
     </div>
   `;
 }
 
-async function fetchDiaryFromHoyolab(forceRefresh = false) {
+async function fetchDiaryFromHoyolab() {
   if (!state.diaryAccountId) {
     return showToast('Configurá UID y cookies de HoYoLAB en una cuenta primero.');
   }
 
-  const cacheKey = `${state.diaryAccountId}:${state.diaryMonth}`;
-  if (!forceRefresh && state.diaryCache.has(cacheKey)) {
-    renderDiaryModule();
-    return;
-  }
+  const selectedKey = String(state.diaryMonth || '');
+  const parts = selectedKey.split('-');
+  const monthNum = parts.length === 2 ? Number(parts[1]) : 0;
 
   const btn = $('btn-diary-sync');
   const orig = btn.textContent;
@@ -1948,7 +2038,7 @@ async function fetchDiaryFromHoyolab(forceRefresh = false) {
     body: {
       account_id: state.diaryAccountId,
       mode: 'diary',
-      month: state.diaryMonth
+      month: monthNum
     }
   });
 
@@ -1969,27 +2059,25 @@ async function fetchDiaryFromHoyolab(forceRefresh = false) {
     return;
   }
 
-  const d = data.diary;
-  state.diaryCache.set(cacheKey, d);
-  if (d.data_month) {
-    state.diaryCache.set(`${state.diaryAccountId}:${d.data_month}`, d);
-    state.diaryMonth = d.data_month;
+  if (data.saved_year && data.saved_month) {
+    state.diaryMonth = getDiaryKey(data.saved_year, data.saved_month);
   }
-  renderDiaryModule();
-  showToast('Diario del Viajero actualizado');
+  await loadAllData();
+  showToast('Diario del Viajero guardado en Supabase');
 }
 
 $('diary-account-select').addEventListener('change', (e) => {
   state.diaryAccountId = e.target.value;
-  state.diaryMonth = 0;
+  state.diaryMonth = '';
   renderDiaryModule();
 });
 
 $('diary-month-select').addEventListener('change', (e) => {
-  state.diaryMonth = Number(e.target.value) || 0;
-  fetchDiaryFromHoyolab(false);
+  state.diaryMonth = e.target.value;
+  renderDiaryModule();
 });
 
 $('btn-diary-sync').addEventListener('click', () => {
-  fetchDiaryFromHoyolab(true);
+  fetchDiaryFromHoyolab();
 });
+

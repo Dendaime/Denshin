@@ -272,10 +272,48 @@ Deno.serve(async (req: Request) => {
         });
       }
 
+      const d = diaryJson.data;
+      const now = new Date();
+      const currentMonth = now.getUTCMonth() + 1;
+      const currentYear = now.getUTCFullYear();
+      const dataMonth = Number(d.data_month || d.month || currentMonth);
+      // Si estamos en enero/febrero y consultamos noviembre/diciembre, corresponde al año anterior
+      const dataYear = dataMonth > currentMonth + 1 ? currentYear - 1 : currentYear;
+
+      const row = {
+        user_id: account.user_id,
+        account_id: account.id,
+        year: dataYear,
+        month: dataMonth,
+        day_primogems: Number(d.day_data?.current_primogems || 0),
+        day_mora: Number(d.day_data?.current_mora || 0),
+        month_primogems: Number(d.month_data?.current_primogems || 0),
+        month_mora: Number(d.month_data?.current_mora || 0),
+        primogems_rate: Number(d.month_data?.primogems_rate ?? 0),
+        mora_rate: Number(d.month_data?.mora_rate ?? 0),
+        group_by: Array.isArray(d.month_data?.group_by) ? d.month_data.group_by : [],
+        optional_months: Array.isArray(d.optional_month) ? d.optional_month : [],
+        raw_data: d,
+        synced_at: now.toISOString()
+      };
+
+      const { error: saveErr } = await supabase
+        .from('account_diary_months')
+        .upsert(row, { onConflict: 'account_id,year,month' });
+
+      if (saveErr) {
+        return jsonResponse({
+          ok: false,
+          error: `Diario leído pero error al guardar en Supabase: ${saveErr.message}`
+        });
+      }
+
       return jsonResponse({
         ok: true,
         mode: 'diary',
-        diary: diaryJson.data
+        saved_year: dataYear,
+        saved_month: dataMonth,
+        diary: d
       });
     }
 
