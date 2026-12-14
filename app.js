@@ -493,9 +493,11 @@ function renderUnifiedAccountCard(acc) {
           </div>
         </div>
       `
-          : hasCreds && acc.uid
-            ? `<div class="dash-empty-note">Tocá <strong>↻ Estado</strong> abajo para traer tu resina, encargos y estadísticas de HoYoLAB.</div>`
-            : ''
+          : snap?.daily_note_error
+            ? `<div class="dash-empty-note">Notas en tiempo real no disponibles (${escapeHtml(snap.daily_note_error)}). Activalas en HoYoLAB → Diario de batalla → Ajustes.</div>`
+            : hasCreds && acc.uid
+              ? `<div class="dash-empty-note">Tocá <strong>↻ Estado</strong> abajo para traer tu resina, encargos y estadísticas de HoYoLAB.</div>`
+              : ''
       }
 
       <!-- PITY Y ÚLTIMOS 5★ POR BANNER -->
@@ -720,7 +722,16 @@ async function syncAccountWithHoyolab(accountId, btnEl, mode = 'roster') {
   btnEl.textContent = originalText;
 
   if (error) {
-    showToast(`Error al sincronizar: ${error.message}`);
+    let msg = error.message;
+    if (error.context && typeof error.context.json === 'function') {
+      try {
+        const body = await error.context.json();
+        if (body?.error) msg = body.error;
+      } catch {
+        // ignorar si no es JSON
+      }
+    }
+    showToast(`Error al sincronizar: ${msg}`);
     return;
   }
 
