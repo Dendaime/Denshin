@@ -708,6 +708,19 @@ $('btn-delete-account').addEventListener('click', async () => {
 // ============================================================================
 // MODAL: CREDENCIALES HOYOLAB Y SINCRONIZACIÓN MANUAL
 // ============================================================================
+function parseHoyolabCookieString(raw) {
+  const text = String(raw || '').trim();
+  const pick = (name) => {
+    const m = text.match(new RegExp(`(?:^|[;\\s])${name}=([^;\\s]+)`, 'i'));
+    return m ? m[1].trim() : '';
+  };
+  return {
+    ltuid_v2: pick('ltuid_v2') || pick('account_id_v2') || pick('ltuid'),
+    ltoken_v2: pick('ltoken_v2') || pick('ltoken'),
+    cookie_token_v2: pick('cookie_token_v2') || pick('cookie_token') || null
+  };
+}
+
 function openHoyolabModal(accountId) {
   const acc = state.accounts.find((a) => a.id === accountId);
   const hasCreds = Boolean(state.syncStatusMap.get(accountId)?.has_hoyolab_credentials);
@@ -717,9 +730,6 @@ function openHoyolabModal(accountId) {
   $('hoyo-quick-paste').value = '';
   $('hoyo-quick-status').classList.add('hidden');
   $('hoyo-quick-status').textContent = '';
-  $('hoyo-ltuid').value = '';
-  $('hoyo-ltoken').value = '';
-  $('hoyo-cookie-token').value = '';
   $('btn-delete-hoyolab').classList.toggle('hidden', !hasCreds);
   $('modal-hoyolab').showModal();
 }
@@ -732,35 +742,18 @@ $('hoyo-quick-paste').addEventListener('input', (e) => {
     return;
   }
 
-  const pick = (name) => {
-    const m = raw.match(new RegExp(`(?:^|[;\\s])${name}=([^;\\s]+)`, 'i'));
-    return m ? m[1].trim() : '';
-  };
-
-  const ltuid = pick('ltuid_v2') || pick('account_id_v2') || pick('ltuid');
-  const ltoken = pick('ltoken_v2') || pick('ltoken');
-  const cookieToken = pick('cookie_token_v2') || pick('cookie_token');
-
+  const parsed = parseHoyolabCookieString(raw);
   const found = [];
-  if (ltuid) {
-    $('hoyo-ltuid').value = ltuid;
-    found.push('ltuid_v2');
-  }
-  if (ltoken) {
-    $('hoyo-ltoken').value = ltoken;
-    found.push('ltoken_v2');
-  }
-  if (cookieToken) {
-    $('hoyo-cookie-token').value = cookieToken;
-    found.push('cookie_token_v2');
-  }
+  if (parsed.ltuid_v2) found.push('ltuid_v2');
+  if (parsed.ltoken_v2) found.push('ltoken_v2');
+  if (parsed.cookie_token_v2) found.push('cookie_token_v2');
 
-  if (found.length > 0) {
-    statusEl.textContent = `✓ Detectadas automáticamente: ${found.join(', ')}`;
+  if (parsed.ltuid_v2 && parsed.ltoken_v2) {
+    statusEl.textContent = `✓ Cookies listas para guardar: ${found.join(', ')}`;
     statusEl.style.color = '#8ce8b6';
     statusEl.classList.remove('hidden');
   } else {
-    statusEl.textContent = 'No se detectaron cookies válidas (buscá el encabezado Cookie: completo).';
+    statusEl.textContent = 'Faltan ltuid_v2 y/o ltoken_v2. Asegurate de copiar el encabezado Cookie: completo.';
     statusEl.style.color = '#f5a6a6';
     statusEl.classList.remove('hidden');
   }
@@ -769,11 +762,18 @@ $('hoyo-quick-paste').addEventListener('input', (e) => {
 $('form-hoyolab').addEventListener('submit', async (e) => {
   e.preventDefault();
   const account_id = $('hoyo-account-id').value;
+  const parsed = parseHoyolabCookieString($('hoyo-quick-paste').value);
+
+  if (!parsed.ltuid_v2 || !parsed.ltoken_v2) {
+    showToast('No se encontraron ltuid_v2 y ltoken_v2 en el texto pegado.');
+    return;
+  }
+
   const payload = {
     account_id,
-    ltuid_v2: $('hoyo-ltuid').value.trim(),
-    ltoken_v2: $('hoyo-ltoken').value.trim(),
-    cookie_token_v2: $('hoyo-cookie-token').value.trim() || null
+    ltuid_v2: parsed.ltuid_v2,
+    ltoken_v2: parsed.ltoken_v2,
+    cookie_token_v2: parsed.cookie_token_v2
   };
 
   const { error } = await supabase

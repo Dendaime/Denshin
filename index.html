@@ -699,11 +699,12 @@
       <input type="hidden" id="hoyo-account-id" />
 
       <label class="field">
-        <span>Pegado rápido (opcional · 1 solo paso)</span>
+        <span>Cookies de HoYoLAB *</span>
         <textarea
           id="hoyo-quick-paste"
-          rows="2"
-          placeholder="Pegá acá el encabezado Cookie: completo de HoYoLAB y Denshin completa los 3 campos automáticamente..."
+          rows="3"
+          required
+          placeholder="Pegá acá el encabezado Cookie: completo de HoYoLAB..."
           autocomplete="off"
         ></textarea>
         <div id="hoyo-quick-status" class="hoyo-quick-status hidden"></div>
@@ -715,22 +716,9 @@
           <li>Abrí <a href="https://www.hoyolab.com/" target="_blank" rel="noopener noreferrer">hoyolab.com</a> en PC e iniciá sesión con tu cuenta.</li>
           <li>Presioná <code>F12</code> → pestaña <strong>Red (Network)</strong> → recargá la página (<code>F5</code>).</li>
           <li>Hacé clic en cualquier petición a <code>bbs-api-os.hoyolab.com</code> (o <code>hoyolab.com</code>), bajá hasta <strong>Encabezados de solicitud (Request Headers)</strong> y copiá todo el valor de <code>Cookie:</code>.</li>
-          <li>Pegalo arriba en <strong>Pegado rápido</strong> y Denshin completa automáticamente los campos de abajo.</li>
+          <li>Pegalo en el cuadro de arriba y tocá <strong>Guardar cookies</strong>.</li>
         </ol>
       </details>
-
-      <label class="field">
-        <span>ltuid_v2 *</span>
-        <input id="hoyo-ltuid" required placeholder="Ej: 123456789" autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>ltoken_v2 *</span>
-        <input id="hoyo-ltoken" type="password" required placeholder="v2_..." autocomplete="off" />
-      </label>
-      <label class="field">
-        <span>cookie_token_v2 (opcional · necesaria para Diario del Viajero)</span>
-        <input id="hoyo-cookie-token" type="password" placeholder="Opcional / Para Diario" autocomplete="off" />
-      </label>
 
       <div class="modal-footer">
         <button type="button" id="btn-delete-hoyolab" class="btn btn-danger hidden">Quitar cookies</button>
@@ -853,6 +841,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=27"></script>
+  <script type="module" src="./app.js?v=28"></script>
 </body>
 </html>
