@@ -675,22 +675,157 @@ Deno.serve(async (req: Request) => {
 
           const materials_meta: Record<string, Record<string, unknown>> = {};
           if (matIds.size > 0) {
-            const matList = await loadMaterialList();
-            if (matList) {
-              for (const mid of matIds) {
-                const m = matList[mid];
-                if (m) {
-                  materials_meta[mid] = {
-                    id: mid,
-                    enName: m.enName || m.name || `Material #${mid}`,
-                    enDescription: m.enDescription || '',
-                    enSources: Array.isArray(m.enSources) ? m.enSources : [],
-                    type: m.type || '',
-                    qualityType: m.qualityType || null,
-                    icon: m.icon || `UI_ItemIcon_${mid}`
-                  };
+            const loadMonsterList = async (): Promise<Record<string, Record<string, unknown>> | null> => {
+              for (const v of candidateVersions) {
+                try {
+                  const r = await fetch(`${LUNARIS_API_BASE}/${encodeURIComponent(v)}/monsterlist.json`);
+                  if (r.ok) return await r.json();
+                } catch {
+                  // siguiente versión
                 }
               }
+              return null;
+            };
+
+            const [matList, monsterList] = await Promise.all([loadMaterialList(), loadMonsterList()]);
+
+            // Índice rápido de monstruos por ID y por nombre normalizado (para respaldar enSources)
+            const monsterEntries: Array<{ id: string; name: string; normName: string; icon_url: string }> = [];
+            const monsterById = new Map<string, { id: string; name: string; icon_url: string }>();
+            if (monsterList && typeof monsterList === 'object') {
+              for (const [monId, mv] of Object.entries(monsterList)) {
+                if (!mv || typeof mv !== 'object') continue;
+                const mName = String(mv.enName || mv.name || '').trim();
+                const mIcon = String(mv.icon || '').trim();
+                if (!mName || !mIcon) continue;
+                const icon_url = mIcon.endsWith('.webp') || mIcon.endsWith('.png')
+                  ? `${LUNARIS_API_BASE}/assets/monstericon/${mIcon}`
+                  : `${LUNARIS_API_BASE}/assets/monstericon/${mIcon}.webp`;
+                const entryObj = { id: monId, name: mName, icon_url };
+                monsterById.set(monId, entryObj);
+                monsterEntries.push({
+                  ...entryObj,
+                  normName: mName.toLowerCase()
+                });
+              }
+            }
+
+            const resolveSpanishName = async (enName: string, mid: string): Promise<string | null> => {
+              if (mid === '202') return 'Mora';
+              if (mid === '104003') return 'Ingenio del Héroe';
+              if (mid === '104319') return 'Corona de la sabiduría';
+              try {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 2200);
+                const sRes = await fetch(
+                  `${HOYOWIKI_SEARCH_URL}?keyword=${encodeURIComponent(enName)}`,
+                  {
+                    method: 'GET',
+                    signal: ctrl.signal,
+                    headers: {
+                      'x-rpc-language': 'en-us',
+                      'Referer': 'https://wiki.hoyolab.com/',
+                      'Origin': 'https://wiki.hoyolab.com'
+                    }
+                  }
+                );
+                const sJson = await sRes.json();
+                const list = sJson?.data?.list || [];
+                const hit =
+                  list.find(
+                    (it: { name?: string }) =>
+                      String(it.name || '').trim().toLowerCase() === enName.toLowerCase()
+                  ) || list[0];
+                if (!hit?.entry_page_id) {
+                  clearTimeout(timer);
+                  return null;
+                }
+                const eRes = await fetch(
+                  `${HOYOWIKI_ENTRY_URL}?entry_page_id=${encodeURIComponent(String(hit.entry_page_id))}`,
+                  {
+                    method: 'GET',
+                    signal: ctrl.signal,
+                    headers: {
+                      'x-rpc-language': 'es-es',
+                      'Referer': 'https://wiki.hoyolab.com/',
+                      'Origin': 'https://wiki.hoyolab.com'
+                    }
+                  }
+                );
+                clearTimeout(timer);
+                const eJson = await eRes.json();
+                const esName = String(eJson?.data?.page?.name || '').trim();
+                return esName || null;
+              } catch {
+                return null;
+              }
+            };
+
+            if (matList) {
+              const targetIds = Array.from(matIds).filter((mid) => Boolean(matList[mid]));
+              await Promise.all(
+                targetIds.map(async (mid) => {
+                  const m = matList[mid];
+                  const enName = String(m.enName || m.name || `Material #${mid}`);
+                  const enSources = Array.isArray(m.enSources) ? m.enSources.map(String) : [];
+
+                  // 1. Resolver enemigos/jefes que dropean este material
+                  const seenMonIcons = new Set<string>();
+                  const sourceMonsters: Array<{ id: string; name: string; icon_url: string }> = [];
+                  const pushMon = (mon: { id: string; name: string; icon_url: string } | undefined) => {
+                    if (!mon || seenMonIcons.has(mon.icon_url) || sourceMonsters.length >= 4) return;
+                    seenMonIcons.add(mon.icon_url);
+                    sourceMonsters.push(mon);
+                  };
+
+                  if (Array.isArray(m.sourceMonsters)) {
+                    for (const sm of m.sourceMonsters) {
+                      const smId = typeof sm === 'object' && sm !== null
+                        ? String((sm as Record<string, unknown>).id || '')
+                        : String(sm);
+                      pushMon(monsterById.get(smId));
+                    }
+                  }
+
+                  // Respaldo: detectar menciones de enemigos/jefes dentro de enSources
+                  if (sourceMonsters.length === 0 && enSources.length > 0 && monsterEntries.length > 0) {
+                    const combinedSrc = enSources.join(' | ').toLowerCase();
+                    if (/dropped by|challenge reward/.test(combinedSrc)) {
+                      // Extraer frases después de "Dropped by Lv. XX+ " o "Lv. XX+ ... Challenge Reward"
+                      const hints: string[] = [];
+                      for (const src of enSources) {
+                        const m1 = src.match(/dropped by\s+(?:lv\.\s*\d+\+\s*)?(.+)/i);
+                        if (m1) hints.push(m1[1].trim().replace(/s$/i, '').toLowerCase());
+                        const m2 = src.match(/(?:lv\.\s*\d+\+\s*)?(.+?)\s+challenge reward/i);
+                        if (m2) hints.push(m2[1].trim().toLowerCase());
+                      }
+                      for (const hint of hints) {
+                        if (hint.length < 4) continue;
+                        for (const me of monsterEntries) {
+                          if (me.normName === hint || me.normName.includes(hint) || hint.includes(me.normName)) {
+                            pushMon(me);
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  // 2. Resolver nombre oficial en español desde HoYoWiki (si el material ya existe en HoYoWiki)
+                  const esName = await resolveSpanishName(enName, mid);
+
+                  materials_meta[mid] = {
+                    id: mid,
+                    enName,
+                    esName: esName || enName,
+                    enDescription: m.enDescription || '',
+                    enSources,
+                    type: m.type || '',
+                    qualityType: m.qualityType || null,
+                    icon: m.icon || `UI_ItemIcon_${mid}`,
+                    source_monsters: sourceMonsters
+                  };
+                })
+              );
             }
           }
 

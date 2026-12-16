@@ -3264,17 +3264,17 @@ body.has-wallpaper .general-diary-head {
 
 .planner-mat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
 }
 
 .planner-mat-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
-  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 12px 14px;
   display: flex;
-  gap: 12px;
+  gap: 14px;
   align-items: flex-start;
   text-align: left;
   color: var(--text);
@@ -3283,18 +3283,17 @@ body.has-wallpaper .general-diary-head {
 }
 
 .planner-mat-card:hover {
-  border-color: rgba(230, 194, 120, 0.68);
-  background: rgba(230, 194, 120, 0.08);
+  border-color: rgba(230, 194, 120, 0.72);
+  background: rgba(230, 194, 120, 0.09);
   transform: translateY(-1px);
 }
 
 .planner-mat-icon-wrap {
-  position: relative;
-  width: 52px;
-  height: 52px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid rgba(230, 194, 120, 0.35);
+  width: 76px;
+  height: 76px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 35%, rgba(42, 52, 78, 0.85) 0%, rgba(12, 16, 26, 0.95) 85%);
+  border: 1px solid rgba(230, 194, 120, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3303,22 +3302,9 @@ body.has-wallpaper .general-diary-head {
 }
 
 .planner-mat-icon-wrap img {
-  width: 44px;
-  height: 44px;
+  width: 66px;
+  height: 66px;
   object-fit: contain;
-}
-
-.planner-mat-qty {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: rgba(9, 12, 20, 0.88);
-  color: var(--gold);
-  font-size: 0.7rem;
-  font-weight: 800;
-  text-align: center;
-  padding: 1px 2px;
 }
 
 .planner-mat-info {
@@ -3326,19 +3312,71 @@ body.has-wallpaper .general-diary-head {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
+}
+
+.planner-mat-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .planner-mat-name {
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.95rem;
   line-height: 1.25;
+  color: #fff;
+}
+
+.planner-mat-qty-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(230, 194, 120, 0.18);
+  border: 1px solid rgba(230, 194, 120, 0.5);
+  color: #ffe39e;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .planner-mat-source {
-  font-size: 0.76rem;
-  color: var(--muted);
-  line-height: 1.4;
+  font-size: 0.8rem;
+  color: rgba(214, 222, 240, 0.78);
+  line-height: 1.45;
+}
+
+.planner-enemy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.planner-enemy-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(10, 13, 22, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 99px;
+  padding: 3px 9px 3px 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.planner-enemy-pill img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--bg-elevated);
+  border: 1px solid rgba(230, 194, 120, 0.35);
 }
 
 .planner-queue-chips {

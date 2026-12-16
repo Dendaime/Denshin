@@ -3549,12 +3549,13 @@ function renderMaterialDetailBody(mat) {
   const iconUrl = lunarisAsset('items', mat.icon || `UI_ItemIcon_${mat.id}`);
   const rarity = parseLunarisRarityClient(mat.qualityType);
   const sources = Array.isArray(mat.enSources) ? mat.enSources.filter(Boolean) : [];
+  const monsters = Array.isArray(mat.source_monsters) ? mat.source_monsters : [];
 
-  $('modal-material-title').textContent = mat.enName || mat.name || `Material #${mat.id}`;
+  $('modal-material-title').textContent = mat.esName || mat.enName || mat.name || `Material #${mat.id}`;
   $('modal-material-body').innerHTML = `
     <div style="display:flex; flex-direction:column; gap:14px;">
       <div class="wiki-article-head">
-        ${iconUrl ? `<img class="wiki-article-icon" style="width:74px; height:74px;" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+        ${iconUrl ? `<img class="wiki-article-icon" style="width:84px; height:84px;" src="${escapeHtml(iconUrl)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
         <div class="wiki-article-title-wrap">
           <div class="wiki-tag-list">
             ${rarity ? `<span class="badge badge-archived">${rarity}★</span>` : ''}
@@ -3564,12 +3565,33 @@ function renderMaterialDetailBody(mat) {
         </div>
       </div>
       ${
+        monsters.length
+          ? `
+            <div class="wiki-section">
+              <h4 class="wiki-section-title">Enemigos / Jefes</h4>
+              <div class="planner-enemy-row">
+                ${monsters
+                  .map(
+                    (mon) => `
+                  <span class="planner-enemy-pill">
+                    <img src="${escapeHtml(mon.icon_url)}" alt="${escapeHtml(mon.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                    <span>${escapeHtml(mon.name)}</span>
+                  </span>
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+          : ''
+      }
+      ${
         sources.length
           ? `
             <div class="wiki-section">
               <h4 class="wiki-section-title">Cómo obtenerlo</h4>
               <div class="wiki-item-list">
-                ${sources.map((s) => `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(s)}</div></div>`).join('')}
+                ${sources.map((s) => `<div class="wiki-subcard"><div class="wiki-rich-text">${formatLunarisRichText(translateMaterialSourceEs(s))}</div></div>`).join('')}
               </div>
             </div>
           `
@@ -5143,6 +5165,32 @@ function computeCharacterPlanMaterials(entry, plan) {
   };
 }
 
+function translateMaterialSourceEs(src) {
+  let s = String(src || '').trim();
+  if (!s) return '';
+  const rules = [
+    [/Check the Enemies Tab in the Adventurer Handbook/gi, 'Manual del Aventurero → Enemigos'],
+    [/Obtained from the Crafting Bench Conversion Tab/gi, 'Conversión en mesa de fabricación'],
+    [/Domain of Mastery:/gi, 'Dominio de la Maestría:'],
+    [/Domain of Forgery:/gi, 'Dominio de la Forja:'],
+    [/Dropped by Lv\.\s*(\d+)\+\s*/gi, 'Obtenido de (Nv.$1+): '],
+    [/Dropped by\s+/gi, 'Obtenido de: '],
+    [/Lv\.\s*(\d+)\+\s*(.+?)\s+Challenge Reward/gi, 'Recompensa de jefe semanal Nv.$1+: $2'],
+    [/Challenge Reward/gi, 'Recompensa de desafío'],
+    [/Recommendation:\s*Found in\s*/gi, 'Recomendado: '],
+    [/Found in the wild/gi, 'Recolección en el mundo abierto'],
+    [/Found in\s+/gi, 'Encontrado en '],
+    [/Grown in the Serenitea Pot/gi, 'Cultivable en la Relajatetera'],
+    [/Exchanged in the Gift Shop/gi, 'Canjeable en la Tienda de regalos'],
+    [/Stardust Exchange/gi, 'Canje de Polvo estelar'],
+    [/Crafted/gi, 'Sintetizado en mesa de fabricación']
+  ];
+  for (const [rx, rep] of rules) {
+    s = s.replace(rx, rep);
+  }
+  return s;
+}
+
 function getMaterialSourceSummary(matId) {
   const idStr = String(matId);
   if (idStr === '202') return 'Flor de la Riqueza (Líneas Ley), misiones, eventos y exploración.';
@@ -5152,7 +5200,7 @@ function getMaterialSourceSummary(matId) {
   const meta = lunarisMaterialsMap.get(idStr);
   const sources = Array.isArray(meta?.enSources) ? meta.enSources.filter(Boolean) : [];
   if (sources.length > 0) {
-    return sources.slice(0, 2).join(' · ');
+    return sources.slice(0, 2).map(translateMaterialSourceEs).join(' · ');
   }
   return 'Tocá para ver detalles y cómo obtenerlo.';
 }
@@ -5185,19 +5233,40 @@ function renderPlannerMaterialCards(items) {
                   it.id === '202'
                     ? 'Mora'
                     : it.id === '104003'
-                      ? "Hero's Wit (Ingenio del Héroe)"
-                      : meta?.enName || `Material #${it.id}`;
+                      ? 'Ingenio del Héroe'
+                      : meta?.esName || meta?.enName || `Material #${it.id}`;
                 const iconUrl = lunarisAsset('items', meta?.icon || `UI_ItemIcon_${it.id}`);
                 const sourceText = getMaterialSourceSummary(it.id);
+                const monsters = Array.isArray(meta?.source_monsters) ? meta.source_monsters : [];
+                const monstersHtml = monsters.length
+                  ? `
+                    <div class="planner-enemy-row">
+                      ${monsters
+                        .map(
+                          (mon) => `
+                        <span class="planner-enemy-pill">
+                          <img src="${escapeHtml(mon.icon_url)}" alt="${escapeHtml(mon.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                          <span>${escapeHtml(mon.name)}</span>
+                        </span>
+                      `
+                        )
+                        .join('')}
+                    </div>
+                  `
+                  : '';
+
                 return `
                   <button type="button" class="planner-mat-card" data-planner-mat-id="${escapeHtml(it.id)}">
                     <div class="planner-mat-icon-wrap">
                       <img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
-                      <span class="planner-mat-qty">${escapeHtml(it.qty >= 10000 ? `${(it.qty / 1000).toFixed(0)}k` : `×${it.qty}`)}</span>
                     </div>
                     <div class="planner-mat-info">
-                      <span class="planner-mat-name">${escapeHtml(name)} <span class="muted small">(×${it.qty.toLocaleString('es-AR')})</span></span>
+                      <div class="planner-mat-top">
+                        <span class="planner-mat-name">${escapeHtml(name)}</span>
+                        <span class="planner-mat-qty-badge">×${it.qty.toLocaleString('es-AR')}</span>
+                      </div>
                       <span class="planner-mat-source">${escapeHtml(sourceText)}</span>
+                      ${monstersHtml}
                     </div>
                   </button>
                 `;
