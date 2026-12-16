@@ -13,7 +13,7 @@
   <link rel="icon" href="./icons/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="./icons/favicon-32.png?v=2" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="./styles.css?v=20" />
+  <link rel="stylesheet" href="./styles.css?v=21" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -79,6 +79,7 @@
           <button class="nav-tab" data-module="roster">Personajes</button>
           <button class="nav-tab" data-module="history">Historial</button>
           <button class="nav-tab" data-module="wiki">Enciclopedia</button>
+          <button class="nav-tab" data-module="planner">Planner</button>
           <button class="nav-tab" data-module="tc">Theorycrafting</button>
         </nav>
       </div>
@@ -427,6 +428,91 @@
           </div>
         </div>
       </section>
+
+      <!-- ================================================================ -->
+      <!-- PLANNER: CALCULADORA DE MATERIALES DE PERSONAJES Y FUTURAS TOOLS -->
+      <!-- ================================================================ -->
+      <section id="module-planner" class="module-view hidden">
+        <div class="section-header">
+          <div>
+            <h2>Planner</h2>
+            <p class="muted">
+              Calculá exactamente qué materiales necesitás para subir personajes y talentos, con cómo obtener cada material.
+            </p>
+          </div>
+        </div>
+
+        <div class="tc-tabs" role="tablist" aria-label="Herramientas del Planner">
+          <button type="button" class="tc-tab-btn active" data-planner-tab="char-calc">Calculadora de Personajes</button>
+        </div>
+
+        <div id="planner-panel-char-calc" class="tc-panel">
+          <div class="wiki-toolbar tc-toolbar">
+            <div class="tc-controls-row">
+              <input
+                id="planner-char-search"
+                type="search"
+                class="input-sm"
+                style="max-width:240px;"
+                placeholder="Filtrar personaje..."
+              />
+              <select id="planner-char-select" class="input-sm" aria-label="Seleccionar personaje" style="flex:1; min-width:200px;">
+                <option value="">Cargando personajes desde Lunaris...</option>
+              </select>
+              <button type="button" id="btn-planner-add-queue" class="btn btn-primary btn-sm">+ Guardar en mi lista</button>
+            </div>
+
+            <div class="tc-controls-row">
+              <span class="small muted">Presets rápidos:</span>
+              <button type="button" class="pill" data-planner-preset="90_999">1 → 90 (9/9/9)</button>
+              <button type="button" class="pill" data-planner-preset="90_101010">1 → 90 (10/10/10)</button>
+              <button type="button" class="pill" data-planner-preset="80a_199">1 → 80+ (1/9/9)</button>
+              <button type="button" class="pill" data-planner-preset="80_90">80 → 90</button>
+            </div>
+
+            <div class="planner-form-grid">
+              <div class="planner-range-box">
+                <span class="planner-range-label">Nivel del Personaje</span>
+                <div class="planner-range-pair">
+                  <select id="planner-lv-from" class="input-sm" aria-label="Nivel actual"></select>
+                  <span class="muted">→</span>
+                  <select id="planner-lv-to" class="input-sm" aria-label="Nivel objetivo"></select>
+                </div>
+              </div>
+
+              <div class="planner-range-box">
+                <span class="planner-range-label">Ataque Normal</span>
+                <div class="planner-range-pair">
+                  <select id="planner-aa-from" class="input-sm" aria-label="Ataque normal actual"></select>
+                  <span class="muted">→</span>
+                  <select id="planner-aa-to" class="input-sm" aria-label="Ataque normal objetivo"></select>
+                </div>
+              </div>
+
+              <div class="planner-range-box">
+                <span class="planner-range-label">Habilidad Elemental</span>
+                <div class="planner-range-pair">
+                  <select id="planner-e-from" class="input-sm" aria-label="Elemental actual"></select>
+                  <span class="muted">→</span>
+                  <select id="planner-e-to" class="input-sm" aria-label="Elemental objetivo"></select>
+                </div>
+              </div>
+
+              <div class="planner-range-box">
+                <span class="planner-range-label">Habilidad Definitiva</span>
+                <div class="planner-range-pair">
+                  <select id="planner-q-from" class="input-sm" aria-label="Definitiva actual"></select>
+                  <span class="muted">→</span>
+                  <select id="planner-q-to" class="input-sm" aria-label="Definitiva objetivo"></select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="planner-calc-output"></div>
+          <div id="planner-queue-section" style="margin-top:20px;"></div>
+        </div>
+      </section>
     </main>
 
     <!-- BARRA DE NAVEGACIÓN INFERIOR PARA MÓVILES (iPhone 16 Pro Max / iOS / Android) -->
@@ -446,6 +532,10 @@
       <button class="mobile-nav-item" data-module="wiki">
         <span class="mobile-nav-icon">▤</span>
         <span>Enciclopedia</span>
+      </button>
+      <button class="mobile-nav-item" data-module="planner">
+        <span class="mobile-nav-icon">✦</span>
+        <span>Planner</span>
       </button>
       <button class="mobile-nav-item" data-module="tc">
         <span class="mobile-nav-icon">⚙</span>
@@ -833,6 +923,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=29"></script>
+  <script type="module" src="./app.js?v=30"></script>
 </body>
 </html>

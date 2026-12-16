@@ -990,7 +990,7 @@ input:focus, select:focus {
   /* Barra inferior estilo nativo iOS con safe-area */
   .mobile-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, 1fr);
     position: fixed;
     left: 0;
     right: 0;
@@ -1000,7 +1000,7 @@ input:focus, select:focus {
     backdrop-filter: blur(18px);
     -webkit-backdrop-filter: blur(18px);
     border-top: 1px solid var(--border);
-    padding: 8px 6px calc(10px + env(safe-area-inset-bottom));
+    padding: 8px 4px calc(10px + env(safe-area-inset-bottom));
   }
 
   .mobile-nav-item {
@@ -3222,4 +3222,160 @@ body.has-wallpaper .general-diary-head {
 .general-diary-head h3 {
   margin: 0;
   font-size: 1.15rem;
+}
+
+/* ========================================================================== */
+/* MÓDULO PLANNER: CALCULADORA DE MATERIALES Y LISTA DE FARMEO                */
+/* ========================================================================== */
+.planner-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.planner-range-box {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.planner-range-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.planner-range-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.planner-range-pair select {
+  flex: 1;
+  min-width: 0;
+}
+
+.planner-mat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.planner-mat-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.planner-mat-card:hover {
+  border-color: rgba(230, 194, 120, 0.68);
+  background: rgba(230, 194, 120, 0.08);
+  transform: translateY(-1px);
+}
+
+.planner-mat-icon-wrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid rgba(230, 194, 120, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.planner-mat-icon-wrap img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.planner-mat-qty {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(9, 12, 20, 0.88);
+  color: var(--gold);
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-align: center;
+  padding: 1px 2px;
+}
+
+.planner-mat-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.planner-mat-name {
+  font-weight: 700;
+  font-size: 0.88rem;
+  line-height: 1.25;
+}
+
+.planner-mat-source {
+  font-size: 0.76rem;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.planner-queue-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.planner-queue-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(13, 17, 27, 0.78);
+  border: 1px solid rgba(230, 194, 120, 0.35);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.planner-queue-chip img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+@media (max-width: 900px) {
+  .planner-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .planner-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .planner-mat-grid {
+    grid-template-columns: 1fr;
+  }
 }

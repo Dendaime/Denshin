@@ -344,11 +344,14 @@ function switchModule(mod) {
   $('module-history').classList.toggle('hidden', mod !== 'history');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
   $('module-wiki').classList.toggle('hidden', mod !== 'wiki');
+  $('module-planner').classList.toggle('hidden', mod !== 'planner');
   $('module-tc').classList.toggle('hidden', mod !== 'tc');
   if (mod === 'history') {
     renderHistoryModule();
   } else if (mod === 'wiki') {
     ensureWikiInitialized();
+  } else if (mod === 'planner') {
+    ensurePlannerInitialized();
   } else if (mod === 'tc') {
     ensureTcInitialized();
   }
@@ -4888,4 +4891,544 @@ $('tc-kqm-grid').addEventListener('click', (e) => {
 $('btn-tc-kqm-back').addEventListener('click', () => {
   $('tc-kqm-reader-view').classList.add('hidden');
   $('tc-kqm-browse').classList.remove('hidden');
+});
+
+// ============================================================================
+// MÓDULO PLANNER: CALCULADORA DE MATERIALES DE PERSONAJES Y LISTA DE FARMEO
+// ============================================================================
+const PLANNER_QUEUE_KEY = 'denshin_planner_queue_v1';
+
+const PLANNER_LEVEL_STEPS = [
+  { key: '1', label: 'Nv. 1', exp: 0, asc: 0 },
+  { key: '20', label: 'Nv. 20', exp: 120175, asc: 0 },
+  { key: '20+', label: 'Nv. 20+', exp: 120175, asc: 1 },
+  { key: '40', label: 'Nv. 40', exp: 698500, asc: 1 },
+  { key: '40+', label: 'Nv. 40+', exp: 698500, asc: 2 },
+  { key: '50', label: 'Nv. 50', exp: 1277600, asc: 2 },
+  { key: '50+', label: 'Nv. 50+', exp: 1277600, asc: 3 },
+  { key: '60', label: 'Nv. 60', exp: 2131725, asc: 3 },
+  { key: '60+', label: 'Nv. 60+', exp: 2131725, asc: 4 },
+  { key: '70', label: 'Nv. 70', exp: 3327650, asc: 4 },
+  { key: '70+', label: 'Nv. 70+', exp: 3327650, asc: 5 },
+  { key: '80', label: 'Nv. 80', exp: 4939525, asc: 5 },
+  { key: '80+', label: 'Nv. 80+', exp: 4939525, asc: 6 },
+  { key: '90', label: 'Nv. 90', exp: 8362650, asc: 6 }
+];
+
+// Costos exactos por cada ascensión (índice 1..6)
+const ASCENSION_COSTS = [
+  null,
+  { mora: 20000, gemTier: 0, gemQty: 1, spec: 3, commonTier: 0, commonQty: 3, boss: 0 },
+  { mora: 40000, gemTier: 1, gemQty: 3, spec: 10, commonTier: 0, commonQty: 15, boss: 2 },
+  { mora: 60000, gemTier: 1, gemQty: 6, spec: 20, commonTier: 1, commonQty: 12, boss: 4 },
+  { mora: 80000, gemTier: 2, gemQty: 3, spec: 30, commonTier: 1, commonQty: 18, boss: 8 },
+  { mora: 100000, gemTier: 2, gemQty: 6, spec: 45, commonTier: 2, commonQty: 12, boss: 12 },
+  { mora: 120000, gemTier: 3, gemQty: 6, spec: 60, commonTier: 2, commonQty: 24, boss: 20 }
+];
+
+// Costos exactos por cada nivel de talento (1->2 hasta 9->10, índice 2..10)
+const TALENT_COSTS = {
+  2: { mora: 12500, bookTier: 0, bookQty: 3, commonTier: 0, commonQty: 6, weekly: 0, crown: 0 },
+  3: { mora: 17500, bookTier: 1, bookQty: 2, commonTier: 1, commonQty: 3, weekly: 0, crown: 0 },
+  4: { mora: 25000, bookTier: 1, bookQty: 4, commonTier: 1, commonQty: 4, weekly: 0, crown: 0 },
+  5: { mora: 30000, bookTier: 1, bookQty: 6, commonTier: 1, commonQty: 6, weekly: 0, crown: 0 },
+  6: { mora: 37500, bookTier: 1, bookQty: 9, commonTier: 1, commonQty: 9, weekly: 0, crown: 0 },
+  7: { mora: 120000, bookTier: 2, bookQty: 4, commonTier: 2, commonQty: 4, weekly: 1, crown: 0 },
+  8: { mora: 260000, bookTier: 2, bookQty: 6, commonTier: 2, commonQty: 6, weekly: 1, crown: 0 },
+  9: { mora: 450000, bookTier: 2, bookQty: 12, commonTier: 2, commonQty: 9, weekly: 2, crown: 0 },
+  10: { mora: 700000, bookTier: 2, bookQty: 16, commonTier: 2, commonQty: 12, weekly: 2, crown: 1 }
+};
+
+const plannerState = {
+  initialized: false,
+  chars: [],
+  charEntryCache: new Map(), // charId -> entry
+  queue: [] // [{ uid, charId, charName, icon, lvFrom, lvTo, aaFrom, aaTo, eFrom, eTo, qFrom, qTo }]
+};
+
+function loadPlannerQueue() {
+  try {
+    const raw = localStorage.getItem(PLANNER_QUEUE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    plannerState.queue = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    plannerState.queue = [];
+  }
+}
+
+function savePlannerQueue() {
+  try {
+    localStorage.setItem(PLANNER_QUEUE_KEY, JSON.stringify(plannerState.queue));
+  } catch {
+    // ignorar
+  }
+}
+
+function initPlannerSelectOptions() {
+  const lvOpts = PLANNER_LEVEL_STEPS.map(
+    (s) => `<option value="${s.key}">${s.label}</option>`
+  ).join('');
+  $('planner-lv-from').innerHTML = lvOpts;
+  $('planner-lv-to').innerHTML = lvOpts;
+  $('planner-lv-from').value = '1';
+  $('planner-lv-to').value = '90';
+
+  const talOpts = Array.from({ length: 10 }, (_, i) => i + 1)
+    .map((n) => `<option value="${n}">Nv. ${n}</option>`)
+    .join('');
+  ['planner-aa-from', 'planner-aa-to', 'planner-e-from', 'planner-e-to', 'planner-q-from', 'planner-q-to'].forEach((id) => {
+    $(id).innerHTML = talOpts;
+  });
+  $('planner-aa-from').value = '1';
+  $('planner-aa-to').value = '9';
+  $('planner-e-from').value = '1';
+  $('planner-e-to').value = '9';
+  $('planner-q-from').value = '1';
+  $('planner-q-to').value = '9';
+}
+
+function populatePlannerCharSelect(filterText = '') {
+  const sel = $('planner-char-select');
+  const prev = sel.value;
+  const q = normalizeCharNameKey(filterText);
+  const filtered = q
+    ? plannerState.chars.filter((c) => normalizeCharNameKey(c.name).includes(q))
+    : plannerState.chars;
+
+  if (!filtered.length) {
+    sel.innerHTML = '<option value="">Sin coincidencias...</option>';
+    return;
+  }
+
+  sel.innerHTML = filtered
+    .map(
+      (c) => `
+      <option value="${escapeHtml(c.id)}">
+        ${escapeHtml(c.name)}${c.element && c.element !== 'None' ? ` · ${escapeHtml(c.element)}` : ''}${c.rarity ? ` (${c.rarity}★)` : ''}
+      </option>
+    `
+    )
+    .join('');
+
+  if (prev && filtered.some((c) => c.id === prev)) {
+    sel.value = prev;
+  }
+}
+
+async function fetchPlannerCharEntry(charId) {
+  if (!charId) return null;
+  if (plannerState.charEntryCache.has(charId)) {
+    return plannerState.charEntryCache.get(charId);
+  }
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: {
+      mode: 'lunaris_entry',
+      category: 'char',
+      item_id: charId,
+      version: lunarisVersion
+    }
+  });
+  if (error || !data?.ok || !data.entry) {
+    return null;
+  }
+  if (data.materials_meta && typeof data.materials_meta === 'object') {
+    for (const [mid, m] of Object.entries(data.materials_meta)) {
+      lunarisMaterialsMap.set(String(mid), m);
+    }
+  }
+  plannerState.charEntryCache.set(charId, data.entry);
+  return data.entry;
+}
+
+function sortMatIdsByTier(obj) {
+  if (!obj || typeof obj !== 'object') return [];
+  return Object.keys(obj)
+    .filter((k) => /^\d+$/.test(k))
+    .sort((a, b) => Number(a) - Number(b));
+}
+
+function computeCharacterPlanMaterials(entry, plan) {
+  const fromStep = PLANNER_LEVEL_STEPS.find((s) => s.key === plan.lvFrom) || PLANNER_LEVEL_STEPS[0];
+  const toStep = PLANNER_LEVEL_STEPS.find((s) => s.key === plan.lvTo) || PLANNER_LEVEL_STEPS[PLANNER_LEVEL_STEPS.length - 1];
+
+  const asc = entry?.ascension || {};
+  const lev = entry?.skills?.leveling || {};
+
+  const gemIds = sortMatIdsByTier(asc.elemental);
+  const commonIds = sortMatIdsByTier(asc.worldmonster || lev.worldmonster);
+  const bossIds = sortMatIdsByTier(asc.elitemonster);
+  const specIds = sortMatIdsByTier(asc.speciality);
+  const bookIds = sortMatIdsByTier(lev.books);
+  const weeklyIds = sortMatIdsByTier(lev.weekly);
+  const crownIds = sortMatIdsByTier(lev.crown);
+
+  const qtyById = new Map();
+  const addQty = (id, amount, group) => {
+    if (!id || !amount || amount <= 0) return;
+    const key = String(id);
+    const prev = qtyById.get(key) || { id: key, qty: 0, group };
+    prev.qty += amount;
+    qtyById.set(key, prev);
+  };
+
+  let totalMora = 0;
+  let totalExp = 0;
+
+  // 1. EXP + Mora por nivel
+  if (toStep.exp > fromStep.exp) {
+    totalExp = toStep.exp - fromStep.exp;
+    const wits = Math.ceil(totalExp / 20000);
+    addQty('104003', wits, 'Nivel y Mora');
+    totalMora += Math.round(totalExp / 5);
+  }
+
+  // 2. Ascensiones
+  if (toStep.asc > fromStep.asc) {
+    for (let a = fromStep.asc + 1; a <= toStep.asc; a++) {
+      const c = ASCENSION_COSTS[a];
+      if (!c) continue;
+      totalMora += c.mora;
+      if (gemIds[c.gemTier]) addQty(gemIds[c.gemTier], c.gemQty, 'Ascensión');
+      if (bossIds[0] && c.boss > 0) addQty(bossIds[0], c.boss, 'Ascensión');
+      if (specIds[0] && c.spec > 0) addQty(specIds[0], c.spec, 'Ascensión');
+      if (commonIds[c.commonTier]) addQty(commonIds[c.commonTier], c.commonQty, 'Enemigos');
+    }
+  }
+
+  // 3. Talentos (AA, E, Q)
+  const talentRanges = [
+    [Number(plan.aaFrom || 1), Number(plan.aaTo || 1)],
+    [Number(plan.eFrom || 1), Number(plan.eTo || 1)],
+    [Number(plan.qFrom || 1), Number(plan.qTo || 1)]
+  ];
+
+  for (const [tf, tt] of talentRanges) {
+    if (tt <= tf) continue;
+    for (let lv = tf + 1; lv <= tt; lv++) {
+      const c = TALENT_COSTS[lv];
+      if (!c) continue;
+      totalMora += c.mora;
+      if (bookIds[c.bookTier]) addQty(bookIds[c.bookTier], c.bookQty, 'Talentos');
+      if (commonIds[c.commonTier]) addQty(commonIds[c.commonTier], c.commonQty, 'Enemigos');
+      if (weeklyIds[0] && c.weekly > 0) addQty(weeklyIds[0], c.weekly, 'Talentos');
+      if (c.crown > 0) addQty(crownIds[0] || '104319', c.crown, 'Talentos');
+    }
+  }
+
+  if (totalMora > 0) {
+    addQty('202', totalMora, 'Nivel y Mora');
+  }
+
+  // Estimación orientativa de Resina Original
+  const bossQty = bossIds[0] ? (qtyById.get(bossIds[0])?.qty || 0) : 0;
+  const witsQty = qtyById.get('104003')?.qty || 0;
+  const bookT1 = bookIds[0] ? (qtyById.get(bookIds[0])?.qty || 0) : 0;
+  const bookT2 = bookIds[1] ? (qtyById.get(bookIds[1])?.qty || 0) : 0;
+  const bookT3 = bookIds[2] ? (qtyById.get(bookIds[2])?.qty || 0) : 0;
+  const greenEqBooks = bookT1 + bookT2 * 3 + bookT3 * 9;
+  const weeklyQty = weeklyIds[0] ? (qtyById.get(weeklyIds[0])?.qty || 0) : 0;
+
+  const estResin =
+    Math.ceil(bossQty / 2.5) * 40 +
+    Math.ceil(witsQty / 5) * 20 +
+    Math.ceil(totalMora / 60000) * 20 +
+    Math.ceil(greenEqBooks / 9) * 20 +
+    Math.ceil(weeklyQty / 2.2) * 30;
+
+  return {
+    items: Array.from(qtyById.values()),
+    totalMora,
+    witsQty,
+    estResin
+  };
+}
+
+function getMaterialSourceSummary(matId) {
+  const idStr = String(matId);
+  if (idStr === '202') return 'Flor de la Riqueza (Líneas Ley), misiones, eventos y exploración.';
+  if (idStr === '104003') return 'Flor de la Revelación (Líneas Ley), eventos y cofres.';
+  if (idStr === '104319') return 'Eventos limitados y árboles/fuentes de ofrendas regionales.';
+
+  const meta = lunarisMaterialsMap.get(idStr);
+  const sources = Array.isArray(meta?.enSources) ? meta.enSources.filter(Boolean) : [];
+  if (sources.length > 0) {
+    return sources.slice(0, 2).join(' · ');
+  }
+  return 'Tocá para ver detalles y cómo obtenerlo.';
+}
+
+function renderPlannerMaterialCards(items) {
+  if (!items.length) {
+    return '<div class="small muted">No se necesitan materiales para el rango seleccionado (el objetivo es igual o menor al nivel actual).</div>';
+  }
+
+  const groupOrder = ['Nivel y Mora', 'Ascensión', 'Talentos', 'Enemigos'];
+  const grouped = new Map();
+  for (const it of items) {
+    const g = it.group || 'Otros';
+    if (!grouped.has(g)) grouped.set(g, []);
+    grouped.get(g).push(it);
+  }
+
+  return groupOrder
+    .filter((g) => grouped.has(g))
+    .map((g) => {
+      const list = grouped.get(g);
+      return `
+        <section class="wiki-section">
+          <h4 class="wiki-section-title">${escapeHtml(g)}</h4>
+          <div class="planner-mat-grid">
+            ${list
+              .map((it) => {
+                const meta = lunarisMaterialsMap.get(it.id);
+                const name =
+                  it.id === '202'
+                    ? 'Mora'
+                    : it.id === '104003'
+                      ? "Hero's Wit (Ingenio del Héroe)"
+                      : meta?.enName || `Material #${it.id}`;
+                const iconUrl = lunarisAsset('items', meta?.icon || `UI_ItemIcon_${it.id}`);
+                const sourceText = getMaterialSourceSummary(it.id);
+                return `
+                  <button type="button" class="planner-mat-card" data-planner-mat-id="${escapeHtml(it.id)}">
+                    <div class="planner-mat-icon-wrap">
+                      <img src="${escapeHtml(iconUrl)}" alt="${escapeHtml(name)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+                      <span class="planner-mat-qty">${escapeHtml(it.qty >= 10000 ? `${(it.qty / 1000).toFixed(0)}k` : `×${it.qty}`)}</span>
+                    </div>
+                    <div class="planner-mat-info">
+                      <span class="planner-mat-name">${escapeHtml(name)} <span class="muted small">(×${it.qty.toLocaleString('es-AR')})</span></span>
+                      <span class="planner-mat-source">${escapeHtml(sourceText)}</span>
+                    </div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </section>
+      `;
+    })
+    .join('');
+}
+
+function getCurrentPlannerFormValues() {
+  return {
+    charId: $('planner-char-select').value,
+    lvFrom: $('planner-lv-from').value,
+    lvTo: $('planner-lv-to').value,
+    aaFrom: Number($('planner-aa-from').value || 1),
+    aaTo: Number($('planner-aa-to').value || 1),
+    eFrom: Number($('planner-e-from').value || 1),
+    eTo: Number($('planner-e-to').value || 1),
+    qFrom: Number($('planner-q-from').value || 1),
+    qTo: Number($('planner-q-to').value || 1)
+  };
+}
+
+async function renderPlannerCalculation() {
+  const plan = getCurrentPlannerFormValues();
+  const out = $('planner-calc-output');
+  if (!plan.charId) {
+    out.innerHTML = `<div class="empty-state">Elegí un personaje para calcular sus materiales de ascensión y talentos.</div>`;
+    return;
+  }
+
+  out.innerHTML = `<div class="empty-state">Calculando materiales del personaje...</div>`;
+  const entry = await fetchPlannerCharEntry(plan.charId);
+  if (!entry) {
+    out.innerHTML = `<div class="empty-state">No se pudieron cargar los materiales de este personaje desde Lunaris.</div>`;
+    return;
+  }
+
+  const info = entry.info || {};
+  const defaultCostume = Array.isArray(entry.costumes)
+    ? entry.costumes.find((c) => c.isDefault) || entry.costumes[0]
+    : null;
+  const avatarIcon = defaultCostume?.icon ? lunarisAsset('avataricon', defaultCostume.icon) : '';
+  const calc = computeCharacterPlanMaterials(entry, plan);
+
+  out.innerHTML = `
+    <article class="wiki-article-card">
+      <div class="wiki-article-head">
+        ${avatarIcon ? `<img class="wiki-article-icon" src="${escapeHtml(avatarIcon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+        <div class="wiki-article-title-wrap">
+          <h3>${escapeHtml(info.name || 'Personaje')}</h3>
+          <div class="wiki-tag-list">
+            <span class="badge badge-archived">Nivel ${escapeHtml(plan.lvFrom)} → ${escapeHtml(plan.lvTo)}</span>
+            <span class="badge badge-archived">Talentos ${plan.aaFrom}/${plan.eFrom}/${plan.qFrom} → ${plan.aaTo}/${plan.eTo}/${plan.qTo}</span>
+            <span class="badge badge-active">Mora: ${calc.totalMora.toLocaleString('es-AR')}</span>
+            <span class="badge badge-archived">Resina est.: ~${calc.estResin.toLocaleString('es-AR')} (~${Math.ceil(calc.estResin / 180)} días)</span>
+          </div>
+          <p class="small muted" style="margin:0;">Tocá cualquier material para abrir su ficha completa con descripción y todas las formas de obtención.</p>
+        </div>
+      </div>
+
+      ${renderPlannerMaterialCards(calc.items)}
+    </article>
+  `;
+}
+
+async function renderPlannerQueue() {
+  const wrap = $('planner-queue-section');
+  if (!plannerState.queue.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const combined = new Map();
+  let combinedResin = 0;
+  let combinedMora = 0;
+
+  for (const qItem of plannerState.queue) {
+    const entry = await fetchPlannerCharEntry(qItem.charId);
+    if (!entry) continue;
+    const calc = computeCharacterPlanMaterials(entry, qItem);
+    combinedResin += calc.estResin;
+    combinedMora += calc.totalMora;
+    for (const it of calc.items) {
+      const prev = combined.get(it.id) || { id: it.id, qty: 0, group: it.group };
+      prev.qty += it.qty;
+      combined.set(it.id, prev);
+    }
+  }
+
+  wrap.innerHTML = `
+    <article class="wiki-article-card">
+      <div class="tc-team-top" style="flex-wrap:wrap;">
+        <div>
+          <h3 style="margin:0;">Mi lista de farmeo (${plannerState.queue.length} personajes)</h3>
+          <p class="small muted" style="margin:2px 0 0;">
+            Total consolidado · Mora: <strong>${combinedMora.toLocaleString('es-AR')}</strong> · Resina estimada: <strong>~${combinedResin.toLocaleString('es-AR')}</strong> (~${Math.ceil(combinedResin / 180)} días)
+          </p>
+        </div>
+        <button type="button" id="btn-planner-clear-queue" class="btn btn-ghost btn-sm">Vaciar lista</button>
+      </div>
+
+      <div class="planner-queue-chips">
+        ${plannerState.queue
+          .map(
+            (q) => `
+          <span class="planner-queue-chip">
+            ${q.icon ? `<img src="${escapeHtml(q.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'" />` : ''}
+            <span><strong>${escapeHtml(q.charName)}</strong> · ${escapeHtml(q.lvFrom)}→${escapeHtml(q.lvTo)} (${q.aaTo}/${q.eTo}/${q.qTo})</span>
+            <button type="button" class="btn-icon" data-planner-remove-uid="${escapeHtml(q.uid)}" aria-label="Quitar">✕</button>
+          </span>
+        `
+          )
+          .join('')}
+      </div>
+
+      ${renderPlannerMaterialCards(Array.from(combined.values()))}
+    </article>
+  `;
+}
+
+async function ensurePlannerInitialized() {
+  if (plannerState.initialized) return;
+  plannerState.initialized = true;
+  initPlannerSelectOptions();
+  loadPlannerQueue();
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'lunaris_search', category: 'char' }
+  });
+
+  if (error || !data?.ok) {
+    const msg = await extractEdgeError(error, data);
+    $('planner-calc-output').innerHTML = `<div class="empty-state">Error cargando personajes: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  if (data.version) lunarisVersion = String(data.version);
+  plannerState.chars = (data.items || []).sort((a, b) => a.name.localeCompare(b.name));
+  populatePlannerCharSelect('');
+  await renderPlannerCalculation();
+  await renderPlannerQueue();
+}
+
+// Event listeners del módulo Planner
+$('planner-char-search').addEventListener('input', (e) => {
+  populatePlannerCharSelect(e.target.value);
+  renderPlannerCalculation();
+});
+
+[
+  'planner-char-select',
+  'planner-lv-from',
+  'planner-lv-to',
+  'planner-aa-from',
+  'planner-aa-to',
+  'planner-e-from',
+  'planner-e-to',
+  'planner-q-from',
+  'planner-q-to'
+].forEach((id) => {
+  $(id).addEventListener('change', () => renderPlannerCalculation());
+});
+
+document.querySelectorAll('[data-planner-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = btn.dataset.plannerPreset;
+    if (p === '90_999') {
+      $('planner-lv-from').value = '1';
+      $('planner-lv-to').value = '90';
+      $('planner-aa-from').value = '1'; $('planner-aa-to').value = '9';
+      $('planner-e-from').value = '1'; $('planner-e-to').value = '9';
+      $('planner-q-from').value = '1'; $('planner-q-to').value = '9';
+    } else if (p === '90_101010') {
+      $('planner-lv-from').value = '1';
+      $('planner-lv-to').value = '90';
+      $('planner-aa-from').value = '1'; $('planner-aa-to').value = '10';
+      $('planner-e-from').value = '1'; $('planner-e-to').value = '10';
+      $('planner-q-from').value = '1'; $('planner-q-to').value = '10';
+    } else if (p === '80a_199') {
+      $('planner-lv-from').value = '1';
+      $('planner-lv-to').value = '80+';
+      $('planner-aa-from').value = '1'; $('planner-aa-to').value = '1';
+      $('planner-e-from').value = '1'; $('planner-e-to').value = '9';
+      $('planner-q-from').value = '1'; $('planner-q-to').value = '9';
+    } else if (p === '80_90') {
+      $('planner-lv-from').value = '80';
+      $('planner-lv-to').value = '90';
+      $('planner-aa-from').value = '1'; $('planner-aa-to').value = '1';
+      $('planner-e-from').value = '1'; $('planner-e-to').value = '1';
+      $('planner-q-from').value = '1'; $('planner-q-to').value = '1';
+    }
+    renderPlannerCalculation();
+  });
+});
+
+$('btn-planner-add-queue').addEventListener('click', async () => {
+  const plan = getCurrentPlannerFormValues();
+  if (!plan.charId) return;
+  const charMeta = plannerState.chars.find((c) => c.id === plan.charId);
+  plannerState.queue.push({
+    uid: `${plan.charId}-${Date.now()}`,
+    charName: charMeta?.name || 'Personaje',
+    icon: charMeta?.card_url || charMeta?.icon_url || '',
+    ...plan
+  });
+  savePlannerQueue();
+  await renderPlannerQueue();
+  showToast(`${charMeta?.name || 'Personaje'} agregado a tu lista de farmeo.`);
+});
+
+$('module-planner').addEventListener('click', async (e) => {
+  const matCard = e.target.closest('[data-planner-mat-id]');
+  if (matCard) {
+    openMaterialDetailModal(matCard.dataset.plannerMatId);
+    return;
+  }
+  const remBtn = e.target.closest('[data-planner-remove-uid]');
+  if (remBtn) {
+    plannerState.queue = plannerState.queue.filter((q) => q.uid !== remBtn.dataset.plannerRemoveUid);
+    savePlannerQueue();
+    await renderPlannerQueue();
+    return;
+  }
+  if (e.target.closest('#btn-planner-clear-queue')) {
+    plannerState.queue = [];
+    savePlannerQueue();
+    await renderPlannerQueue();
+    showToast('Lista de farmeo vaciada.');
+  }
 });
