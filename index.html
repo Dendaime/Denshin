@@ -13,7 +13,7 @@
   <link rel="icon" href="./icons/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="./icons/favicon-32.png?v=2" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -29,12 +29,17 @@
     </div>
   </section>
 
-  <!-- PANTALLA DE LOGIN PRIVADO -->
+  <!-- PANTALLA DE LOGIN Y REGISTRO -->
   <section id="auth-screen" class="center-screen hidden">
     <form id="login-form" class="auth-card">
       <div class="brand-mark">✦</div>
       <h1>Denshin</h1>
-      <p class="muted">Companion personal de Genshin Impact</p>
+      <p class="muted">Companion de Genshin Impact en la nube</p>
+
+      <div class="auth-mode-switch" role="tablist" aria-label="Modo de acceso">
+        <button type="button" class="auth-mode-btn active" data-auth-mode="login">Iniciar sesión</button>
+        <button type="button" class="auth-mode-btn" data-auth-mode="signup">Crear cuenta</button>
+      </div>
 
       <label class="field">
         <span>Email</span>
@@ -43,14 +48,24 @@
 
       <label class="field">
         <span>Contraseña</span>
-        <input id="login-password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+        <input id="login-password" type="password" autocomplete="current-password" minlength="6" required placeholder="Mínimo 6 caracteres" />
+      </label>
+
+      <label id="login-confirm-wrap" class="field hidden">
+        <span>Confirmar contraseña</span>
+        <input id="login-password-confirm" type="password" autocomplete="new-password" minlength="6" placeholder="Repetí tu contraseña" />
       </label>
 
       <p id="login-error" class="form-error hidden"></p>
+      <p id="login-info" class="form-info hidden"></p>
 
       <button id="login-submit" type="submit" class="btn btn-primary btn-full">
         Iniciar sesión
       </button>
+
+      <p class="small muted" style="text-align:center; margin:6px 0 0;">
+        Cada usuario tiene su propio espacio privado y aislado.
+      </p>
     </form>
   </section>
 
@@ -672,17 +687,47 @@
 
   <!-- MODAL: CREDENCIALES HOYOLAB POR CUENTA -->
   <dialog id="modal-hoyolab" class="modal">
-    <form id="form-hoyolab" method="dialog" class="modal-card modal-sm">
+    <form id="form-hoyolab" method="dialog" class="modal-card" style="max-width: 560px;">
       <div class="modal-header">
         <h3 id="modal-hoyolab-title">Cookies de HoYoLAB</h3>
         <button type="button" class="btn-icon" data-close-modal="modal-hoyolab">✕</button>
       </div>
-      <p class="muted small">
-        Solo lectura bajo demanda (<code>character/list</code>, <code>dailyNote</code>, <code>index</code>, Diario).
-        Las cookies se guardan en una tabla aislada con RLS y nunca se muestran de vuelta en el navegador.
+      <p class="muted small" style="margin:0;">
+        Solo lectura bajo demanda (personajes, resina, builds y Diario). Nunca te pedimos tu contraseña de HoYoverse y tus cookies quedan aisladas solo para tu usuario.
       </p>
 
       <input type="hidden" id="hoyo-account-id" />
+
+      <label class="field">
+        <span>Pegado rápido (opcional · 1 solo paso)</span>
+        <textarea
+          id="hoyo-quick-paste"
+          rows="2"
+          placeholder="Pegá acá el encabezado Cookie: completo de HoYoLAB y Denshin completa los 3 campos automáticamente..."
+          autocomplete="off"
+        ></textarea>
+        <div id="hoyo-quick-status" class="hoyo-quick-status hidden"></div>
+      </label>
+
+      <details class="hoyo-guide-box" open>
+        <summary>¿Cómo obtener tus cookies de HoYoLAB? (paso a paso)</summary>
+        <div style="margin-top:8px;">
+          <strong>Opción 1 · Más rápida (1 solo copiar y pegar):</strong>
+          <ol class="hoyo-guide-steps">
+            <li>Abrí <a href="https://www.hoyolab.com/" target="_blank" rel="noopener noreferrer">hoyolab.com</a> en PC e iniciá sesión con tu cuenta.</li>
+            <li>Presioná <code>F12</code> → pestaña <strong>Red (Network)</strong> → recargá la página (<code>F5</code>).</li>
+            <li>Hacé clic en cualquier petición a <code>bbs-api-os.hoyolab.com</code> (o <code>hoyolab.com</code>), bajá hasta <strong>Encabezados de solicitud (Request Headers)</strong> y copiá todo el valor de <code>Cookie:</code>.</li>
+            <li>Pegalo arriba en <strong>Pegado rápido</strong> y Denshin extrae automáticamente <code>ltuid_v2</code>, <code>ltoken_v2</code> y <code>cookie_token_v2</code>.</li>
+          </ol>
+          <div style="margin-top:10px;">
+            <strong>Opción 2 · Manual (de a una):</strong>
+            <ol class="hoyo-guide-steps">
+              <li>En <code>hoyolab.com</code>, presioná <code>F12</code> → pestaña <strong>Aplicación (Application)</strong> → <strong>Cookies</strong> → <code>https://www.hoyolab.com</code>.</li>
+              <li>Copiá el <strong>Valor</strong> de <code>ltuid_v2</code>, <code>ltoken_v2</code> y (opcional, solo para el Diario) <code>cookie_token_v2</code> en los campos de abajo.</li>
+            </ol>
+          </div>
+        </div>
+      </details>
 
       <label class="field">
         <span>ltuid_v2 *</span>
@@ -693,7 +738,7 @@
         <input id="hoyo-ltoken" type="password" required placeholder="v2_..." autocomplete="off" />
       </label>
       <label class="field">
-        <span>cookie_token_v2 (necesaria para Diario del Viajero)</span>
+        <span>cookie_token_v2 (opcional · necesaria para Diario del Viajero)</span>
         <input id="hoyo-cookie-token" type="password" placeholder="Opcional / Para Diario" autocomplete="off" />
       </label>
 
@@ -818,6 +863,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=26"></script>
+  <script type="module" src="./app.js?v=27"></script>
 </body>
 </html>

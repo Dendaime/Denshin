@@ -3117,3 +3117,80 @@ body.has-wallpaper .tc-team-card {
     grid-template-columns: 96px 1fr 56px;
   }
 }
+
+.auth-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: rgba(13, 17, 27, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 14px;
+}
+
+.auth-mode-btn {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.auth-mode-btn.active {
+  background: rgba(230, 194, 120, 0.18);
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(230, 194, 120, 0.42);
+}
+
+.form-info {
+  background: rgba(102, 217, 154, 0.12);
+  border: 1px solid rgba(102, 217, 154, 0.35);
+  color: #8ce8b6;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.hoyo-guide-box {
+  background: rgba(13, 17, 27, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.hoyo-guide-box summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--gold);
+  user-select: none;
+}
+
+.hoyo-guide-steps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--text);
+}
+
+.hoyo-guide-steps a {
+  color: var(--gold);
+  text-decoration: underline;
+}
+
+.hoyo-quick-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #8ce8b6;
+  margin-top: 4px;
+}

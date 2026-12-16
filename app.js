@@ -169,16 +169,81 @@ async function handleSession(session) {
   await loadAllData();
 }
 
+let authMode = 'login'; // 'login' | 'signup'
+
+function setAuthMode(mode) {
+  authMode = mode;
+  document.querySelectorAll('[data-auth-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.authMode === mode);
+  });
+  const isSignup = mode === 'signup';
+  $('login-confirm-wrap').classList.toggle('hidden', !isSignup);
+  $('login-password-confirm').required = isSignup;
+  $('login-password').autocomplete = isSignup ? 'new-password' : 'current-password';
+  $('login-submit').textContent = isSignup ? 'Crear cuenta' : 'Iniciar sesión';
+  $('login-error').classList.add('hidden');
+  $('login-info').classList.add('hidden');
+}
+
+document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => setAuthMode(btn.dataset.authMode));
+});
+
 $('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const errorEl = $('login-error');
+  const infoEl = $('login-info');
   const submitBtn = $('login-submit');
   errorEl.classList.add('hidden');
-  submitBtn.disabled = true;
+  infoEl.classList.add('hidden');
 
   const email = $('login-email').value.trim();
   const password = $('login-password').value;
 
+  if (authMode === 'signup') {
+    const confirmPw = $('login-password-confirm').value;
+    if (password.length < 6) {
+      errorEl.textContent = 'La contraseña debe tener al menos 6 caracteres.';
+      errorEl.classList.remove('hidden');
+      return;
+    }
+    if (password !== confirmPw) {
+      errorEl.textContent = 'Las contraseñas no coinciden.';
+      errorEl.classList.remove('hidden');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Creando cuenta...';
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}${window.location.pathname}`
+      }
+    });
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Crear cuenta';
+
+    if (error) {
+      errorEl.textContent = error.message;
+      errorEl.classList.remove('hidden');
+      return;
+    }
+
+    if (data?.session) {
+      showToast('¡Cuenta creada! Bienvenido/a a Denshin');
+    } else {
+      infoEl.textContent =
+        '¡Cuenta creada! Revisá tu correo (y la carpeta de spam) para confirmar tu email y luego iniciá sesión.';
+      infoEl.classList.remove('hidden');
+      setAuthMode('login');
+      infoEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  submitBtn.disabled = true;
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   submitBtn.disabled = false;
 
@@ -649,12 +714,57 @@ function openHoyolabModal(accountId) {
 
   $('modal-hoyolab-title').textContent = `HoYoLAB · ${acc?.name || ''}`;
   $('hoyo-account-id').value = accountId;
+  $('hoyo-quick-paste').value = '';
+  $('hoyo-quick-status').classList.add('hidden');
+  $('hoyo-quick-status').textContent = '';
   $('hoyo-ltuid').value = '';
   $('hoyo-ltoken').value = '';
   $('hoyo-cookie-token').value = '';
   $('btn-delete-hoyolab').classList.toggle('hidden', !hasCreds);
   $('modal-hoyolab').showModal();
 }
+
+$('hoyo-quick-paste').addEventListener('input', (e) => {
+  const raw = String(e.target.value || '').trim();
+  const statusEl = $('hoyo-quick-status');
+  if (!raw) {
+    statusEl.classList.add('hidden');
+    return;
+  }
+
+  const pick = (name) => {
+    const m = raw.match(new RegExp(`(?:^|[;\\s])${name}=([^;\\s]+)`, 'i'));
+    return m ? m[1].trim() : '';
+  };
+
+  const ltuid = pick('ltuid_v2') || pick('account_id_v2') || pick('ltuid');
+  const ltoken = pick('ltoken_v2') || pick('ltoken');
+  const cookieToken = pick('cookie_token_v2') || pick('cookie_token');
+
+  const found = [];
+  if (ltuid) {
+    $('hoyo-ltuid').value = ltuid;
+    found.push('ltuid_v2');
+  }
+  if (ltoken) {
+    $('hoyo-ltoken').value = ltoken;
+    found.push('ltoken_v2');
+  }
+  if (cookieToken) {
+    $('hoyo-cookie-token').value = cookieToken;
+    found.push('cookie_token_v2');
+  }
+
+  if (found.length > 0) {
+    statusEl.textContent = `✓ Detectadas automáticamente: ${found.join(', ')}`;
+    statusEl.style.color = '#8ce8b6';
+    statusEl.classList.remove('hidden');
+  } else {
+    statusEl.textContent = 'No se detectaron cookies válidas (buscá el encabezado Cookie: completo).';
+    statusEl.style.color = '#f5a6a6';
+    statusEl.classList.remove('hidden');
+  }
+});
 
 $('form-hoyolab').addEventListener('submit', async (e) => {
   e.preventDefault();
