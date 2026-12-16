@@ -293,12 +293,8 @@ async function loadAllData() {
   renderGeneralModule();
   renderRosterModule();
   syncHistoryAccountSelector();
-  syncDiaryAccountSelector();
   if (state.activeModule === 'history') {
     await renderHistoryModule();
-  }
-  if (state.activeModule === 'diary') {
-    renderDiaryModule();
   }
   maybeAutoSyncCatalog();
   maybeAutoSyncAssets();
@@ -346,14 +342,11 @@ function switchModule(mod) {
   });
   $('module-general').classList.toggle('hidden', mod !== 'general');
   $('module-history').classList.toggle('hidden', mod !== 'history');
-  $('module-diary').classList.toggle('hidden', mod !== 'diary');
   $('module-roster').classList.toggle('hidden', mod !== 'roster');
   $('module-wiki').classList.toggle('hidden', mod !== 'wiki');
   $('module-tc').classList.toggle('hidden', mod !== 'tc');
   if (mod === 'history') {
     renderHistoryModule();
-  } else if (mod === 'diary') {
-    renderDiaryModule();
   } else if (mod === 'wiki') {
     ensureWikiInitialized();
   } else if (mod === 'tc') {
@@ -367,7 +360,7 @@ document.querySelectorAll('[data-module]').forEach((btn) => {
 });
 
 // ============================================================================
-// GENERAL: RESUMEN GLOBAL + CUENTAS UNIFICADAS (RESINA, RECURSOS Y PITY)
+// GENERAL: RESUMEN GLOBAL + CUENTAS UNIFICADAS + DIARIO DEL VIAJERO
 // ============================================================================
 function renderGeneralModule() {
   const activeAccounts = state.accounts.filter((a) => a.status === 'active');
@@ -419,10 +412,11 @@ function renderGeneralModule() {
         No hay cuentas para mostrar. Tocá <strong>+ Nueva cuenta</strong> para agregar tu primera cuenta.
       </div>
     `;
-    return;
+  } else {
+    $('general-cards').innerHTML = filtered.map((acc) => renderUnifiedAccountCard(acc)).join('');
   }
 
-  $('general-cards').innerHTML = filtered.map((acc) => renderUnifiedAccountCard(acc)).join('');
+  renderDiaryModule();
 }
 
 function renderPityRow(label, pity, maxPity, extraBadgesHtml, last5Star) {

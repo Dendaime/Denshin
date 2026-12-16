@@ -13,7 +13,7 @@
   <link rel="icon" href="./icons/icon.svg?v=2" type="image/svg+xml" />
   <link rel="icon" href="./icons/favicon-32.png?v=2" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=2" />
-  <link rel="stylesheet" href="./styles.css?v=19" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body>
   <div id="app-wallpaper-bg" class="app-wallpaper-bg" aria-hidden="true"></div>
@@ -78,7 +78,6 @@
           <button class="nav-tab active" data-module="general">General</button>
           <button class="nav-tab" data-module="roster">Personajes</button>
           <button class="nav-tab" data-module="history">Historial</button>
-          <button class="nav-tab" data-module="diary">Diario</button>
           <button class="nav-tab" data-module="wiki">Enciclopedia</button>
           <button class="nav-tab" data-module="tc">Theorycrafting</button>
         </nav>
@@ -92,14 +91,14 @@
 
     <main class="main-content">
       <!-- ================================================================ -->
-      <!-- GENERAL: RESUMEN GLOBAL, CUENTAS, RESINA, RECURSOS Y PITY        -->
+      <!-- GENERAL: RESUMEN GLOBAL, CUENTAS, RESINA, RECURSOS, PITY Y DIARIO -->
       <!-- ================================================================ -->
       <section id="module-general" class="module-view">
         <div class="section-header">
           <div>
             <h2>General</h2>
             <p class="muted">
-              Estado global, resina, recursos en mano y pity de todas tus cuentas en una sola vista.
+              Estado global, resina, recursos en mano, pity y Diario del Viajero en una sola vista.
             </p>
           </div>
           <div class="section-actions">
@@ -117,6 +116,26 @@
 
         <div id="general-kpis" class="summary-grid"></div>
         <div id="general-cards" class="general-grid"></div>
+
+        <!-- DIARIO DEL VIAJERO INTEGRADO EN GENERAL -->
+        <div class="general-diary-panel">
+          <div class="general-diary-head">
+            <div>
+              <h3>Diario del Viajero</h3>
+              <p class="small muted" style="margin:2px 0 0;">
+                Ingresos diarios y mensuales de protogemas y mora archivados en Supabase.
+              </p>
+            </div>
+            <div class="section-actions">
+              <select id="diary-account-select" class="input-sm" aria-label="Seleccionar cuenta"></select>
+              <select id="diary-month-select" class="input-sm" aria-label="Seleccionar mes">
+                <option value="0">Mes actual</option>
+              </select>
+              <button id="btn-diary-sync" class="btn btn-primary btn-sm">↻ Consultar Diario</button>
+            </div>
+          </div>
+          <div id="diary-content"></div>
+        </div>
       </section>
 
       <!-- ================================================================ -->
@@ -177,29 +196,6 @@
             <button id="btn-history-load-more" class="btn btn-secondary btn-sm">Cargar más tiradas</button>
           </div>
         </div>
-      </section>
-
-      <!-- ================================================================ -->
-      <!-- DIARIO: DIARIO DEL VIAJERO (INGRESOS DE PROTOGEMAS Y MORA)       -->
-      <!-- ================================================================ -->
-      <section id="module-diary" class="module-view hidden">
-        <div class="section-header">
-          <div>
-            <h2>Diario del Viajero</h2>
-            <p class="muted">
-              Ingresos diarios y mensuales de protogemas y mora archivados en Supabase.
-            </p>
-          </div>
-          <div class="section-actions">
-            <select id="diary-account-select" class="input-sm" aria-label="Seleccionar cuenta"></select>
-            <select id="diary-month-select" class="input-sm" aria-label="Seleccionar mes">
-              <option value="0">Mes actual</option>
-            </select>
-            <button id="btn-diary-sync" class="btn btn-primary">↻ Consultar Diario</button>
-          </div>
-        </div>
-
-        <div id="diary-content"></div>
       </section>
 
       <!-- ================================================================ -->
@@ -446,10 +442,6 @@
       <button class="mobile-nav-item" data-module="history">
         <span class="mobile-nav-icon">◷</span>
         <span>Historial</span>
-      </button>
-      <button class="mobile-nav-item" data-module="diary">
-        <span class="mobile-nav-icon">✧</span>
-        <span>Diario</span>
       </button>
       <button class="mobile-nav-item" data-module="wiki">
         <span class="mobile-nav-icon">▤</span>
@@ -841,6 +833,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=29"></script>
 </body>
 </html>
