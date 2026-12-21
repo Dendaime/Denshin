@@ -152,6 +152,8 @@
           </div>
           <div class="section-actions">
             <select id="history-account-select" class="input-sm" aria-label="Seleccionar cuenta"></select>
+            <button id="btn-history-xlsx-import" type="button" class="btn btn-ghost btn-sm" title="Importar respaldo desde archivo Excel (.xlsx)">.xlsx</button>
+            <input id="history-xlsx-input" type="file" accept=".xlsx" class="hidden" />
             <button id="btn-history-import" class="btn btn-primary">↻ Importar historial</button>
           </div>
         </div>
@@ -923,6 +925,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=31"></script>
+  <script type="module" src="./app.js?v=32"></script>
 </body>
 </html>

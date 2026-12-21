@@ -1470,6 +1470,14 @@ async function fetchWishHistoryForAccount(accountId) {
     from += pageSize;
   }
 
+  // Ordenar cronológicamente por fecha real (permite intercalar respaldos .xlsx y tiradas de HoYoverse)
+  allRows.sort((a, b) => {
+    const ta = String(a.wished_at || '');
+    const tb = String(b.wished_at || '');
+    if (ta !== tb) return ta.localeCompare(tb);
+    return String(a.wish_id || '').localeCompare(String(b.wish_id || ''));
+  });
+
   // Calcular pity exacto cronológicamente (más antiguo -> más nuevo) por cada banner_group
   const pity5ByBanner = new Map();
   const pity4ByBanner = new Map();
@@ -1763,6 +1771,333 @@ $('btn-history-import').addEventListener('click', () => {
     return showToast('Creá una cuenta primero en el módulo Cuentas.');
   }
   openGachaImportModal(state.historyAccountId);
+});
+
+// ---------------------------------------------------------------------------
+// IMPORTADOR DISCRETO DE HISTORIAL DESDE EXCEL (.xlsx)
+// Zero dependencias: usa DecompressionStream('deflate-raw') + DOMParser nativo.
+// Estrategia de fusión: conserva todo lo existente en Supabase (nunca borra),
+// omite timestamps ya cubiertos por HoYoverse e inserta solo las tiradas faltantes.
+// ---------------------------------------------------------------------------
+const XLSX_3STAR_WEAPONS = new Set([
+  'black tassel', 'bloodtainted greatsword', 'cool steel', 'debate club',
+  'emerald orb', 'ferrous shadow', 'harbinger of dawn', 'magic guide',
+  'otherworldly story', 'raven bow', 'sharpshooter\'s oath', 'sharpshooter\'\'s oath',
+  'skyrider sword', 'slingshot', 'thrilling tales of dragon slayers', 'white tassel',
+  'dark iron sword', 'fillet blade', 'halberd', 'messenger', 'recurve bow',
+  'skyrider greatsword', 'traveler\'s handy sword', 'twin nephrite'
+]);
+
+const XLSX_BANNER_MAP = {
+  'character event wish': { group: 'character', gachaType: '301' },
+  'character event wish-2': { group: 'character', gachaType: '400' },
+  'weapon event wish': { group: 'weapon', gachaType: '302' },
+  'standard wish': { group: 'standard', gachaType: '200' },
+  'chronicled wish': { group: 'chronicled', gachaType: '500' },
+  'novice wish': { group: 'standard', gachaType: '100' },
+  'gachapón promocional de personaje': { group: 'character', gachaType: '301' },
+  'gachapón promocional de personaje 2': { group: 'character', gachaType: '400' },
+  'gachapón promocional de arma': { group: 'weapon', gachaType: '302' },
+  'gachapón permanente': { group: 'standard', gachaType: '200' },
+  'gachapón recopilatorio': { group: 'chronicled', gachaType: '500' },
+  'gachapón de principiante': { group: 'standard', gachaType: '100' }
+};
+
+async function unzipXlsxEntries(arrayBuffer) {
+  const view = new DataView(arrayBuffer);
+  const bytes = new Uint8Array(arrayBuffer);
+  // Buscar End of Central Directory (0x06054b50)
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) {
+    throw new Error('El archivo no es un .xlsx válido.');
+  }
+
+  const cdCount = view.getUint16(eocdOffset + 10, true);
+  let cdOffset = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder('utf-8');
+  const entries = new Map();
+
+  for (let i = 0; i < cdCount; i++) {
+    if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+    const method = view.getUint16(cdOffset + 10, true);
+    const compSize = view.getUint32(cdOffset + 20, true);
+    const nameLen = view.getUint16(cdOffset + 28, true);
+    const extraLen = view.getUint16(cdOffset + 30, true);
+    const commentLen = view.getUint16(cdOffset + 32, true);
+    const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+    const name = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+
+    if (!name.startsWith('xl/sharedStrings.xml') && !name.startsWith('xl/worksheets/sheet')) {
+      continue;
+    }
+
+    const lNameLen = view.getUint16(localHeaderOffset + 26, true);
+    const lExtraLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + lNameLen + lExtraLen;
+    const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+    let text = '';
+    if (method === 0) {
+      text = decoder.decode(compSlice);
+    } else if (method === 8) {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(compSlice);
+      writer.close();
+      const resp = new Response(ds.readable);
+      text = await resp.text();
+    } else {
+      throw new Error(`Método de compresión no soportado en .xlsx (${method}).`);
+    }
+    entries.set(name, text);
+  }
+
+  return entries;
+}
+
+function parseXlsxWishRows(entries) {
+  const parser = new DOMParser();
+  const sharedStrings = [];
+  if (entries.has('xl/sharedStrings.xml')) {
+    const ssDoc = parser.parseFromString(entries.get('xl/sharedStrings.xml'), 'application/xml');
+    const sis = ssDoc.getElementsByTagName('si');
+    for (let i = 0; i < sis.length; i++) {
+      const ts = sis[i].getElementsByTagName('t');
+      let txt = '';
+      for (let j = 0; j < ts.length; j++) txt += ts[j].textContent || '';
+      sharedStrings.push(txt);
+    }
+  }
+
+  const sheetKey = Array.from(entries.keys())
+    .filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k))
+    .sort()[0];
+  if (!sheetKey) {
+    throw new Error('No se encontró ninguna hoja de cálculo en el archivo .xlsx.');
+  }
+
+  const wsDoc = parser.parseFromString(entries.get(sheetKey), 'application/xml');
+  const rowEls = wsDoc.getElementsByTagName('row');
+  const parsedRows = [];
+
+  const getCellText = (c) => {
+    const t = c.getAttribute('t');
+    if (t === 'inlineStr') {
+      const ts = c.getElementsByTagName('t');
+      return ts.length ? ts[0].textContent || '' : '';
+    }
+    const v = c.getElementsByTagName('v')[0];
+    if (!v) return '';
+    const raw = v.textContent || '';
+    if (t === 's') return sharedStrings[Number(raw)] || '';
+    return raw;
+  };
+
+  for (let i = 0; i < rowEls.length; i++) {
+    const cells = rowEls[i].getElementsByTagName('c');
+    const vals = [];
+    for (let j = 0; j < cells.length; j++) {
+      vals.push(getCellText(cells[j]).trim());
+    }
+    // Esperado: [No., UID, Wish type, Wish award, Wish time]
+    if (vals.length < 5) continue;
+    const uid = vals[1];
+    const wishTypeRaw = vals[2];
+    const itemName = vals[3].replace(/''/g, '\'');
+    const wishTimeRaw = vals[4];
+    if (!/^\d{6,12}$/.test(uid)) continue; // saltear encabezados
+    if (!wishTimeRaw || !itemName) continue;
+
+    const bannerInfo = XLSX_BANNER_MAP[wishTypeRaw.toLowerCase()];
+    if (!bannerInfo) continue;
+
+    const normalizedIso = wishTimeRaw.includes('T')
+      ? wishTimeRaw
+      : `${wishTimeRaw.replace(' ', 'T')}Z`;
+
+    parsedRows.push({
+      uid,
+      banner_group: bannerInfo.group,
+      gacha_type: bannerInfo.gachaType,
+      item_name: itemName,
+      wished_at: normalizedIso
+    });
+  }
+
+  return parsedRows;
+}
+
+function normalizeXlsxTimestampKey(iso) {
+  return String(iso || '').replace(/\.\d+Z?$/, '').replace(/Z$/, '').replace('T', ' ').trim();
+}
+
+function inferXlsxItemMeta(itemName) {
+  const lower = String(itemName || '').trim().toLowerCase();
+  if (XLSX_3STAR_WEAPONS.has(lower)) {
+    return { item_type: 'Weapon', rarity: 3 };
+  }
+  const matchedChar = (state.characters || []).find(
+    (c) => String(c.name || '').trim().toLowerCase() === lower
+  );
+  if (matchedChar) {
+    return {
+      item_type: 'Character',
+      rarity: Number(matchedChar.rarity) === 5 ? 5 : 4
+    };
+  }
+  // Armas/personajes no listados aún en catálogo: preservar como Weapon/4 por defecto o Character/5 si coincide en historial
+  return { item_type: 'Weapon', rarity: 4 };
+}
+
+async function handleHistoryXlsxFile(file) {
+  const accountId = state.historyAccountId;
+  if (!accountId) {
+    return showToast('Creá o seleccioná una cuenta primero.');
+  }
+  const acc = state.accounts.find((a) => a.id === accountId);
+  const btn = $('btn-history-xlsx-import');
+  const prevLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Leyendo...';
+
+  try {
+    const buffer = await file.arrayBuffer();
+    const entries = await unzipXlsxEntries(buffer);
+    const excelRows = parseXlsxWishRows(entries);
+
+    if (excelRows.length === 0) {
+      throw new Error('No se encontraron tiradas válidas en el archivo .xlsx.');
+    }
+
+    const fileUid = excelRows[0].uid;
+    if (acc?.uid && String(acc.uid).trim() !== fileUid) {
+      throw new Error(`El Excel pertenece al UID ${fileUid}, pero esta cuenta tiene el UID ${acc.uid}.`);
+    }
+
+    btn.textContent = 'Comparando...';
+
+    // Cargar todo el historial existente en Supabase para no duplicar ni pisar datos reales
+    const existingRows = [];
+    let from = 0;
+    const pageSize = 1000;
+    while (from < 20000) {
+      const { data, error } = await supabase
+        .from('wish_history')
+        .select('wish_id, banner_group, item_name, item_type, rarity, wished_at')
+        .eq('account_id', accountId)
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(`Error leyendo historial actual: ${error.message}`);
+      if (!data || data.length === 0) break;
+      existingRows.push(...data);
+      if (data.length < pageSize) break;
+      from += pageSize;
+    }
+
+    // Construir mapa de conteos por (banner_group|timestamp) y mapa de rareza conocida
+    const existingCountByBucket = new Map();
+    const knownMetaByName = new Map();
+    for (const r of existingRows) {
+      const key = `${r.banner_group}|${normalizeXlsxTimestampKey(r.wished_at)}`;
+      existingCountByBucket.set(key, (existingCountByBucket.get(key) || 0) + 1);
+      if (r.item_name) {
+        knownMetaByName.set(String(r.item_name).trim().toLowerCase(), {
+          item_type: r.item_type,
+          rarity: r.rarity
+        });
+      }
+    }
+
+    // Agrupar filas del Excel por (banner_group|timestamp) preservando orden
+    const excelBuckets = new Map();
+    for (const row of excelRows) {
+      const key = `${row.banner_group}|${normalizeXlsxTimestampKey(row.wished_at)}`;
+      if (!excelBuckets.has(key)) excelBuckets.set(key, []);
+      excelBuckets.get(key).push(row);
+    }
+
+    const toInsert = [];
+    let skippedOverlap = 0;
+    let partialBuckets = 0;
+
+    for (const [key, bucketRows] of excelBuckets.entries()) {
+      const existingCount = existingCountByBucket.get(key) || 0;
+      if (existingCount >= bucketRows.length) {
+        skippedOverlap += bucketRows.length;
+        continue;
+      }
+      if (existingCount > 0) {
+        partialBuckets++;
+        skippedOverlap += existingCount;
+      }
+      const missingRows = existingCount > 0 ? bucketRows.slice(existingCount) : bucketRows;
+      const tsCompact = normalizeXlsxTimestampKey(bucketRows[0].wished_at).replace(/[-:\s]/g, '');
+
+      missingRows.forEach((row, idx) => {
+        const known = knownMetaByName.get(row.item_name.toLowerCase());
+        const meta = known || inferXlsxItemMeta(row.item_name);
+        const wishId = `xlsx_${tsCompact}_${row.gacha_type}_${String(existingCount + idx + 1).padStart(3, '0')}`;
+        toInsert.push({
+          user_id: state.user.id,
+          account_id: accountId,
+          wish_id: wishId,
+          gacha_type: row.gacha_type,
+          banner_group: row.banner_group,
+          item_name: row.item_name,
+          item_type: meta.item_type,
+          rarity: meta.rarity,
+          wished_at: row.wished_at
+        });
+      });
+    }
+
+    if (toInsert.length === 0) {
+      showToast(`Todo al día: las ${skippedOverlap} tiradas del Excel ya estaban cubiertas.`);
+      return;
+    }
+
+    btn.textContent = `Guardando ${toInsert.length}...`;
+    for (let i = 0; i < toInsert.length; i += 200) {
+      const chunk = toInsert.slice(i, i + 200);
+      const { error: upErr } = await supabase
+        .from('wish_history')
+        .upsert(chunk, { onConflict: 'account_id,wish_id', ignoreDuplicates: true });
+      if (upErr) throw new Error(`Error guardando tiradas: ${upErr.message}`);
+    }
+
+    state.wishHistoryCache.delete(accountId);
+    renderHistoryModule();
+
+    const extraMsg = partialBuckets > 0
+      ? ` (${partialBuckets} bloques con diferencia parcial completados)`
+      : '';
+    showToast(`✓ Importadas ${toInsert.length} tiradas nuevas desde .xlsx (${skippedOverlap} ya cubiertas omitidas)${extraMsg}.`);
+  } catch (err) {
+    showToast(`Error .xlsx: ${err.message || err}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
+}
+
+$('btn-history-xlsx-import')?.addEventListener('click', () => {
+  if (!state.historyAccountId) {
+    return showToast('Creá una cuenta primero en el módulo General.');
+  }
+  const input = $('history-xlsx-input');
+  input.value = '';
+  input.click();
+});
+
+$('history-xlsx-input')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (file) handleHistoryXlsxFile(file);
 });
 
 $('history-search').addEventListener('input', (e) => {
