@@ -2003,6 +2003,7 @@ async function handleHistoryXlsxFile(file) {
     // Construir mapa de conteos por (banner_group|timestamp) y mapa de rareza conocida
     const existingCountByBucket = new Map();
     const knownMetaByName = new Map();
+    const realExistingRows = existingRows.filter((r) => !String(r.wish_id || '').startsWith('xlsx_'));
     for (const r of existingRows) {
       const key = `${r.banner_group}|${normalizeXlsxTimestampKey(r.wished_at)}`;
       existingCountByBucket.set(key, (existingCountByBucket.get(key) || 0) + 1);
@@ -2014,12 +2015,49 @@ async function handleHistoryXlsxFile(file) {
       }
     }
 
-    // Agrupar filas del Excel por (banner_group|timestamp) preservando orden
+    // Detectar automáticamente el desfase horario (ej. servidor NA UTC-5 vs hora local UTC-3)
+    const parseIsoMs = (iso) => {
+      const norm = normalizeXlsxTimestampKey(iso).replace(' ', 'T');
+      const ms = Date.parse(`${norm}Z`);
+      return Number.isFinite(ms) ? ms : null;
+    };
+    const formatMsKey = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+    const formatMsIso = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
+
+    let bestOffsetHours = 0;
+    let bestMatches = 0;
+    if (realExistingRows.length > 0) {
+      const realKeySet = new Set(
+        realExistingRows.map((r) => `${r.banner_group}|${normalizeXlsxTimestampKey(r.wished_at)}`)
+      );
+      // Tomar muestra de hasta 600 filas recientes del Excel para detectar el desfase en <10 ms
+      const sample = excelRows.slice(0, 600);
+      for (let h = -14; h <= 14; h++) {
+        let hits = 0;
+        const deltaMs = h * 3600000;
+        for (const row of sample) {
+          const ms = parseIsoMs(row.wished_at);
+          if (ms === null) continue;
+          if (realKeySet.has(`${row.banner_group}|${formatMsKey(ms + deltaMs)}`)) {
+            hits++;
+          }
+        }
+        if (hits > bestMatches) {
+          bestMatches = hits;
+          bestOffsetHours = h;
+        }
+      }
+    }
+    const offsetMs = bestMatches >= 3 ? bestOffsetHours * 3600000 : 0;
+
+    // Agrupar filas del Excel por (banner_group|timestamp alineado) preservando orden
     const excelBuckets = new Map();
     for (const row of excelRows) {
-      const key = `${row.banner_group}|${normalizeXlsxTimestampKey(row.wished_at)}`;
+      const ms = parseIsoMs(row.wished_at);
+      const alignedIso = ms !== null ? formatMsIso(ms + offsetMs) : row.wished_at;
+      const key = `${row.banner_group}|${normalizeXlsxTimestampKey(alignedIso)}`;
       if (!excelBuckets.has(key)) excelBuckets.set(key, []);
-      excelBuckets.get(key).push(row);
+      excelBuckets.get(key).push({ ...row, wished_at: alignedIso });
     }
 
     const toInsert = [];
@@ -2074,10 +2112,13 @@ async function handleHistoryXlsxFile(file) {
     state.wishHistoryCache.delete(accountId);
     renderHistoryModule();
 
+    const offsetMsg = bestMatches >= 3 && bestOffsetHours !== 0
+      ? ` · zona horaria ajustada (${bestOffsetHours > 0 ? '+' : ''}${bestOffsetHours}h)`
+      : '';
     const extraMsg = partialBuckets > 0
       ? ` (${partialBuckets} bloques con diferencia parcial completados)`
       : '';
-    showToast(`✓ Importadas ${toInsert.length} tiradas nuevas desde .xlsx (${skippedOverlap} ya cubiertas omitidas)${extraMsg}.`);
+    showToast(`✓ Importadas ${toInsert.length} tiradas nuevas desde .xlsx (${skippedOverlap} ya cubiertas omitidas)${offsetMsg}${extraMsg}.`);
   } catch (err) {
     showToast(`Error .xlsx: ${err.message || err}`);
   } finally {
