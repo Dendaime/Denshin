@@ -2060,6 +2060,25 @@ async function handleHistoryXlsxFile(file) {
       excelBuckets.get(key).push({ ...row, wished_at: alignedIso });
     }
 
+    // Cargar catálogo de armas desde Enciclopedia (Lunaris) para obtener la rareza exacta (3★/4★/5★)
+    btn.textContent = 'Resolviendo armas...';
+    const weaponRarityByEnName = new Map();
+    try {
+      const { data: wData } = await supabase.functions.invoke('hoyolab-sync', {
+        body: { mode: 'lunaris_search', category: 'weapon' }
+      });
+      const wItems = Array.isArray(wData?.items) ? wData.items : [];
+      for (const w of wItems) {
+        const wName = String(w.name || '').trim().toLowerCase();
+        const wRarity = Number(w.rarity);
+        if (wName && wRarity >= 3 && wRarity <= 5) {
+          weaponRarityByEnName.set(wName, wRarity);
+        }
+      }
+    } catch {
+      // Si falla la consulta a Enciclopedia, continúa con la inferencia local
+    }
+
     const toInsert = [];
     let skippedOverlap = 0;
     let partialBuckets = 0;
@@ -2078,8 +2097,12 @@ async function handleHistoryXlsxFile(file) {
       const tsCompact = normalizeXlsxTimestampKey(bucketRows[0].wished_at).replace(/[-:\s]/g, '');
 
       missingRows.forEach((row, idx) => {
-        const known = knownMetaByName.get(row.item_name.toLowerCase());
-        const meta = known || inferXlsxItemMeta(row.item_name);
+        const lowerName = row.item_name.toLowerCase();
+        const known = knownMetaByName.get(lowerName);
+        const lunarisWeaponRarity = weaponRarityByEnName.get(lowerName);
+        const meta = known
+          || (lunarisWeaponRarity ? { item_type: 'Weapon', rarity: lunarisWeaponRarity } : null)
+          || inferXlsxItemMeta(row.item_name);
         const wishId = `xlsx_${tsCompact}_${row.gacha_type}_${String(existingCount + idx + 1).padStart(3, '0')}`;
         toInsert.push({
           user_id: state.user.id,

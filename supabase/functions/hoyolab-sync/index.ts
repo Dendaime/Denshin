@@ -497,7 +497,8 @@ Deno.serve(async (req: Request) => {
       const allItems = fetchedLists.flat();
 
       if (!kw) {
-        const limit = String(category || 'char') === 'char' ? 200 : 80;
+        const catKey = String(category || 'char');
+        const limit = catKey === 'char' ? 200 : catKey === 'weapon' ? 400 : 80;
         return jsonResponse({
           ok: true,
           mode: 'lunaris_search',
