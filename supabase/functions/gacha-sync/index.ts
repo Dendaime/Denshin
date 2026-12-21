@@ -29,6 +29,7 @@ const STANDARD_5STAR_NAMES = new Set([
   'mona',
   'qiqi',
   'keqing',
+  'keching',
   'tighnari',
   'dehya',
   'yumemizuki mizuki',
@@ -136,21 +137,41 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: 'Cuenta no encontrada o sin permisos.' }, 404);
     }
 
-    // Obtener último wish_id guardado por banner para cortar la paginación si es incremental
+    // Obtener último wish_id real (excluyendo respaldos xlsx_%) y última fecha xlsx_% por banner
     const latestWishIdByGroup = new Map<string, string>();
+    const latestXlsxTimeByGroup = new Map<string, number>();
     if (!full_sync) {
       for (const b of BANNERS) {
-        const { data: lastRow } = await supabase
+        const { data: lastRealRow } = await supabase
           .from('wish_history')
           .select('wish_id')
           .eq('account_id', account.id)
           .eq('banner_group', b.group)
+          .not('wish_id', 'like', 'xlsx_%')
+          .order('wished_at', { ascending: false })
           .order('wish_id', { ascending: false })
           .limit(1)
           .maybeSingle();
 
-        if (lastRow?.wish_id) {
-          latestWishIdByGroup.set(b.group, lastRow.wish_id);
+        if (lastRealRow?.wish_id) {
+          latestWishIdByGroup.set(b.group, lastRealRow.wish_id);
+        }
+
+        const { data: lastXlsxRow } = await supabase
+          .from('wish_history')
+          .select('wished_at')
+          .eq('account_id', account.id)
+          .eq('banner_group', b.group)
+          .like('wish_id', 'xlsx_%')
+          .order('wished_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (lastXlsxRow?.wished_at) {
+          const ms = Date.parse(String(lastXlsxRow.wished_at));
+          if (Number.isFinite(ms)) {
+            latestXlsxTimeByGroup.set(b.group, ms);
+          }
         }
       }
     }
@@ -160,6 +181,7 @@ Deno.serve(async (req: Request) => {
 
     for (const banner of BANNERS) {
       const stopAtWishId = latestWishIdByGroup.get(banner.group) || null;
+      const stopAtXlsxMs = latestXlsxTimeByGroup.get(banner.group) || null;
       let endId = '0';
       const collected: Array<{
         user_id: string;
@@ -224,7 +246,14 @@ Deno.serve(async (req: Request) => {
             );
           }
 
+          const wishedAtIso = item.time.includes('T') ? item.time : `${item.time.replace(' ', 'T')}Z`;
+          const wishedAtMs = Date.parse(wishedAtIso);
+
           if (stopAtWishId && item.id === stopAtWishId) {
+            reachedKnown = true;
+            break;
+          }
+          if (!stopAtWishId && stopAtXlsxMs && Number.isFinite(wishedAtMs) && wishedAtMs <= stopAtXlsxMs) {
             reachedKnown = true;
             break;
           }
@@ -242,7 +271,7 @@ Deno.serve(async (req: Request) => {
             item_name: item.name,
             item_type: normalizeItemType(item.item_type),
             rarity: Number(item.rank_type) || 3,
-            wished_at: item.time.includes('T') ? item.time : `${item.time.replace(' ', 'T')}Z`
+            wished_at: wishedAtIso
           });
         }
 
@@ -284,6 +313,7 @@ Deno.serve(async (req: Request) => {
         .select('wish_id, item_name, rarity')
         .eq('account_id', account.id)
         .eq('banner_group', banner.group)
+        .order('wished_at', { ascending: false })
         .order('wish_id', { ascending: false })
         .limit(100);
 
