@@ -2060,19 +2060,34 @@ async function handleHistoryXlsxFile(file) {
       excelBuckets.get(key).push({ ...row, wished_at: alignedIso });
     }
 
-    // Cargar catálogo de armas desde Enciclopedia (Lunaris) para obtener la rareza exacta (3★/4★/5★)
-    btn.textContent = 'Resolviendo armas...';
+    // Cargar catálogos de armas y personajes desde Enciclopedia (Lunaris) en paralelo
+    // para obtener rareza exacta (3★/4★/5★) y tipo incluso con nombres en inglés
+    btn.textContent = 'Resolviendo catálogo...';
     const weaponRarityByEnName = new Map();
+    const charRarityByEnName = new Map();
     try {
-      const { data: wData } = await supabase.functions.invoke('hoyolab-sync', {
-        body: { mode: 'lunaris_search', category: 'weapon' }
-      });
-      const wItems = Array.isArray(wData?.items) ? wData.items : [];
+      const [wResp, cResp] = await Promise.all([
+        supabase.functions.invoke('hoyolab-sync', {
+          body: { mode: 'lunaris_search', category: 'weapon' }
+        }),
+        supabase.functions.invoke('hoyolab-sync', {
+          body: { mode: 'lunaris_search', category: 'char' }
+        })
+      ]);
+      const wItems = Array.isArray(wResp?.data?.items) ? wResp.data.items : [];
       for (const w of wItems) {
         const wName = String(w.name || '').trim().toLowerCase();
         const wRarity = Number(w.rarity);
         if (wName && wRarity >= 3 && wRarity <= 5) {
           weaponRarityByEnName.set(wName, wRarity);
+        }
+      }
+      const cItems = Array.isArray(cResp?.data?.items) ? cResp.data.items : [];
+      for (const c of cItems) {
+        const cName = String(c.name || '').trim().toLowerCase();
+        const cRarity = Number(c.rarity);
+        if (cName && (cRarity === 4 || cRarity === 5)) {
+          charRarityByEnName.set(cName, cRarity);
         }
       }
     } catch {
@@ -2099,8 +2114,10 @@ async function handleHistoryXlsxFile(file) {
       missingRows.forEach((row, idx) => {
         const lowerName = row.item_name.toLowerCase();
         const known = knownMetaByName.get(lowerName);
+        const lunarisCharRarity = charRarityByEnName.get(lowerName);
         const lunarisWeaponRarity = weaponRarityByEnName.get(lowerName);
         const meta = known
+          || (lunarisCharRarity ? { item_type: 'Character', rarity: lunarisCharRarity } : null)
           || (lunarisWeaponRarity ? { item_type: 'Weapon', rarity: lunarisWeaponRarity } : null)
           || inferXlsxItemMeta(row.item_name);
         const wishId = `xlsx_${tsCompact}_${row.gacha_type}_${String(existingCount + idx + 1).padStart(3, '0')}`;
