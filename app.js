@@ -1588,6 +1588,101 @@ function computeBannerStats(rows, meta) {
   };
 }
 
+// Caché persistente de traducciones EN -> ES de armas para Historial (sin botones manuales)
+const WEAPON_ES_CACHE_KEY = 'denshin_weapon_es_map_v1';
+let weaponEsCache = null;
+let weaponEsTranslating = false;
+
+function getWeaponEsCache() {
+  if (weaponEsCache) return weaponEsCache;
+  try {
+    weaponEsCache = JSON.parse(localStorage.getItem(WEAPON_ES_CACHE_KEY) || '{}') || {};
+  } catch {
+    weaponEsCache = {};
+  }
+  return weaponEsCache;
+}
+
+function saveWeaponEsCache() {
+  try {
+    localStorage.setItem(WEAPON_ES_CACHE_KEY, JSON.stringify(getWeaponEsCache()));
+  } catch {
+    // ignorar si localStorage está lleno
+  }
+}
+
+function displayWishItemName(name, itemType = 'Weapon') {
+  if (!name) return '';
+  if (itemType === 'Character') return name;
+  const cache = getWeaponEsCache();
+  const key = String(name).trim().toLowerCase();
+  const mapped = cache[key];
+  return mapped && mapped !== '__NONE__' ? mapped : name;
+}
+
+async function queueAutoTranslateWeapons(allRows) {
+  if (weaponEsTranslating || !Array.isArray(allRows) || allRows.length === 0) return;
+  const cache = getWeaponEsCache();
+  const missingByRarity = { 5: new Set(), 4: new Set(), 3: new Set() };
+
+  for (const r of allRows) {
+    if (r.item_type !== 'Weapon') continue;
+    const raw = String(r.item_name || '').trim();
+    const key = raw.toLowerCase();
+    // Solo consultar nombres que no estén en caché y parezcan estar en inglés (ASCII)
+    if (!raw || cache[key] !== undefined || !/^[a-z0-9\s'".,:-]+$/i.test(raw)) continue;
+    if (r.rarity === 5) missingByRarity[5].add(raw);
+    else if (r.rarity === 4) missingByRarity[4].add(raw);
+    else missingByRarity[3].add(raw);
+  }
+
+  const queue = [
+    ...missingByRarity[5],
+    ...missingByRarity[4],
+    ...missingByRarity[3]
+  ];
+  if (queue.length === 0) return;
+
+  weaponEsTranslating = true;
+  let updatedAny = false;
+  const batchSize = 5;
+
+  try {
+    for (let i = 0; i < queue.length; i += batchSize) {
+      const batch = queue.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (enName) => {
+          const key = enName.toLowerCase();
+          try {
+            const { data } = await supabase.functions.invoke('hoyolab-sync', {
+              body: { mode: 'wiki_search', keyword: enName }
+            });
+            const list = Array.isArray(data?.items) ? data.items : [];
+            const hit = list.find((it) => it?.name && String(it.name).trim());
+            if (hit?.name) {
+              cache[key] = String(hit.name).trim();
+              updatedAny = true;
+            } else {
+              cache[key] = '__NONE__';
+            }
+          } catch {
+            // reintentar en próxima carga
+          }
+        })
+      );
+      saveWeaponEsCache();
+      // Refrescar apenas se completa el bloque de 5★ o al final
+      if (updatedAny && (i === 0 || i + batchSize >= queue.length)) {
+        if ($('module-history') && !$('module-history').classList.contains('hidden')) {
+          renderHistoryModule();
+        }
+      }
+    }
+  } finally {
+    weaponEsTranslating = false;
+  }
+}
+
 function renderBannerStatCard(s) {
   const pillsHtml = s.fiveStars.length
     ? s.fiveStars
@@ -1596,7 +1691,7 @@ function renderBannerStatCard(s) {
         .map(
           (item) => `
           <span class="five-star-pill ${item.isStandardLoss ? 'standard-loss' : ''}">
-            <span>${escapeHtml(item.name)}</span>
+            <span>${escapeHtml(displayWishItemName(item.name, s.meta.group === 'weapon' ? 'Weapon' : 'Character'))}</span>
             <span class="${getPityLuckClass(item.pity, s.meta.maxPity)}">${item.pity}</span>
           </span>
         `
@@ -1684,6 +1779,7 @@ async function renderHistoryModule() {
 
   $('history-list-wrap').innerHTML = `<div class="empty-state">Cargando historial de tiradas...</div>`;
   const allRows = await fetchWishHistoryForAccount(accountId);
+  queueAutoTranslateWeapons(allRows);
 
   // 1. Renderizar tarjetas de estadísticas por banner estilo Paimon.moe
   const statCards = BANNER_META.map((m) => computeBannerStats(allRows, m)).filter(Boolean);
@@ -1701,7 +1797,10 @@ async function renderHistoryModule() {
     if (state.filters.historyBanner !== 'all' && r.banner_group !== state.filters.historyBanner) return false;
     if (state.filters.historyRarity !== 'all' && String(r.rarity) !== state.filters.historyRarity) return false;
     if (state.filters.historyType !== 'all' && r.item_type !== state.filters.historyType) return false;
-    if (search && !r.item_name.toLowerCase().includes(search)) return false;
+    if (search) {
+      const displayLower = displayWishItemName(r.item_name, r.item_type).toLowerCase();
+      if (!r.item_name.toLowerCase().includes(search) && !displayLower.includes(search)) return false;
+    }
     return true;
   });
 
@@ -1740,7 +1839,7 @@ async function renderHistoryModule() {
       return `
         <tr class="wish-row-${r.rarity}">
           <td class="muted">${dateStr}</td>
-          <td class="wish-name-${r.rarity}">${escapeHtml(r.item_name)}</td>
+          <td class="wish-name-${r.rarity}">${escapeHtml(displayWishItemName(r.item_name, r.item_type))}</td>
           <td>${'★'.repeat(r.rarity)}</td>
           <td>${escapeHtml(BANNER_LABEL_MAP[r.banner_group] || r.banner_group)}</td>
           <td class="muted">${r.item_type === 'Character' ? 'Personaje' : 'Arma'}</td>
