@@ -1561,6 +1561,8 @@ function computeBannerStats(rows, meta) {
   const avg = (arr) => (arr.length ? (arr.reduce((s, n) => s + n, 0) / arr.length).toFixed(2) : '—');
   const pct = (n) => (total ? `${((n / total) * 100).toFixed(2)}%` : '0%');
 
+  const fiftyFiftyLosses = Math.max(0, fiftyFiftyTotal - fiftyFiftyWins);
+
   return {
     meta,
     total,
@@ -1570,8 +1572,10 @@ function computeBannerStats(rows, meta) {
     fiveAvg: avg(fiveStars.map((x) => x.pity)),
     fivePct: pct(fiveStars.length),
     fiftyFiftyWins,
+    fiftyFiftyLosses,
     fiftyFiftyTotal,
     fiftyFiftyPct: fiftyFiftyTotal ? `${((fiftyFiftyWins / fiftyFiftyTotal) * 100).toFixed(2)}%` : '—',
+    fiftyFiftyLossPct: fiftyFiftyTotal ? `${((fiftyFiftyLosses / fiftyFiftyTotal) * 100).toFixed(2)}%` : '—',
     fourCount: fourStars.length,
     fourPct: pct(fourStars.length),
     fourAvg: avg(fourStars),
@@ -1630,6 +1634,12 @@ function renderBannerStatCard(s) {
               <td class="stat-indent">↳ Ganados 50/50</td>
               <td>${s.fiftyFiftyWins}</td>
               <td>${s.fiftyFiftyPct}</td>
+              <td></td>
+            </tr>
+            <tr class="row-5star-sub">
+              <td class="stat-indent">↳ Perdidos 50/50</td>
+              <td>${s.fiftyFiftyLosses}</td>
+              <td>${s.fiftyFiftyLossPct}</td>
               <td></td>
             </tr>
           `
