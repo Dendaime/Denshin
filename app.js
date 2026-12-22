@@ -1548,7 +1548,7 @@ function computeBannerStats(rows, meta) {
         }
         isGuaranteedNext = isStandard;
       }
-      fiveStars.push({ name: r.item_name, pity: p5, isStandardLoss: was5050Loss });
+      fiveStars.push({ name: r.item_name, item_type: r.item_type, pity: p5, isStandardLoss: was5050Loss });
       p5 = 0;
     } else if (r.rarity === 4) {
       fourStars.push(p4);
@@ -1562,6 +1562,7 @@ function computeBannerStats(rows, meta) {
   const pct = (n) => (total ? `${((n / total) * 100).toFixed(2)}%` : '0%');
 
   const fiftyFiftyLosses = Math.max(0, fiftyFiftyTotal - fiftyFiftyWins);
+  const guaranteedCount = Math.max(0, fiveStars.length - fiftyFiftyTotal);
 
   return {
     meta,
@@ -1574,6 +1575,7 @@ function computeBannerStats(rows, meta) {
     fiftyFiftyWins,
     fiftyFiftyLosses,
     fiftyFiftyTotal,
+    guaranteedCount,
     fiftyFiftyPct: fiftyFiftyTotal ? `${((fiftyFiftyWins / fiftyFiftyTotal) * 100).toFixed(2)}%` : '—',
     fiftyFiftyLossPct: fiftyFiftyTotal ? `${((fiftyFiftyLosses / fiftyFiftyTotal) * 100).toFixed(2)}%` : '—',
     fourCount: fourStars.length,
@@ -1691,7 +1693,7 @@ function renderBannerStatCard(s) {
         .map(
           (item) => `
           <span class="five-star-pill ${item.isStandardLoss ? 'standard-loss' : ''}">
-            <span>${escapeHtml(displayWishItemName(item.name, s.meta.group === 'weapon' ? 'Weapon' : 'Character'))}</span>
+            <span>${escapeHtml(displayWishItemName(item.name, item.item_type))}</span>
             <span class="${getPityLuckClass(item.pity, s.meta.maxPity)}">${item.pity}</span>
           </span>
         `
@@ -1735,6 +1737,12 @@ function renderBannerStatCard(s) {
               <td class="stat-indent">↳ Perdidos 50/50</td>
               <td>${s.fiftyFiftyLosses}</td>
               <td>${s.fiftyFiftyLossPct}</td>
+              <td></td>
+            </tr>
+            <tr class="row-5star-sub">
+              <td class="stat-indent">↳ Asegurados</td>
+              <td>${s.guaranteedCount}</td>
+              <td></td>
               <td></td>
             </tr>
           `
