@@ -2109,9 +2109,12 @@ async function handleHistoryXlsxFile(file) {
         skippedOverlap += existingCount;
       }
       const missingRows = existingCount > 0 ? bucketRows.slice(existingCount) : bucketRows;
+      // El Excel viene del más nuevo al más antiguo: invertir cada bloque (10-pull)
+      // para que la tirada más antigua reciba el sufijo 001 y la más nueva el 010.
+      const chronologicalRows = [...missingRows].reverse();
       const tsCompact = normalizeXlsxTimestampKey(bucketRows[0].wished_at).replace(/[-:\s]/g, '');
 
-      missingRows.forEach((row, idx) => {
+      chronologicalRows.forEach((row, idx) => {
         const lowerName = row.item_name.toLowerCase();
         const known = knownMetaByName.get(lowerName);
         const lunarisCharRarity = charRarityByEnName.get(lowerName);
