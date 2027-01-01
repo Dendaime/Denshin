@@ -1,9 +1,9 @@
-const CACHE_NAME = 'denshin-shell-v46';
+const CACHE_NAME = 'denshin-shell-v47';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=24',
-  './app.js?v=41',
+  './styles.css?v=25',
+  './app.js?v=42',
   './config.js',
   './manifest.webmanifest',
   './favicon.ico?v=2',

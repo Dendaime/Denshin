@@ -3190,6 +3190,24 @@ function renderWikiResults(items, source = wikiSource, { isCharBrowse = false } 
 let gtFilterElement = 'all';
 let gtFilterRarity = 'all';
 
+const GT_ELEMENT_COLORS = {
+  pyro: { accent: '#ef6a42', soft: 'rgba(239,106,66,0.16)', text: '#ff8a65', name: 'Pyro' },
+  hydro: { accent: '#3898ec', soft: 'rgba(56,152,236,0.16)', text: '#6bb8ff', name: 'Hydro' },
+  electro: { accent: '#a96cf0', soft: 'rgba(169,108,240,0.16)', text: '#c597ff', name: 'Electro' },
+  cryo: { accent: '#22d3ee', soft: 'rgba(34,211,238,0.15)', text: '#67e8f9', name: 'Cryo' },
+  anemo: { accent: '#34d399', soft: 'rgba(52,211,153,0.15)', text: '#6ee7b7', name: 'Anemo' },
+  geo: { accent: '#e6c268', soft: 'rgba(230,194,104,0.16)', text: '#f3d98c', name: 'Geo' },
+  dendro: { accent: '#84cc16', soft: 'rgba(132,204,22,0.16)', text: '#a3e635', name: 'Dendro' }
+};
+
+function gtCdnUrl(path) {
+  const s = String(path || '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return `https:${s}`;
+  return `https://cdn.genshintrack.com/${s.replace(/^\/+/, '')}`;
+}
+
 function gtFindCharMeta(name = '', slug = '') {
   const n = String(name || '').trim().toLowerCase();
   const s = String(slug || '').replace(/-/g, ' ').trim().toLowerCase();
@@ -3197,6 +3215,664 @@ function gtFindCharMeta(name = '', slug = '') {
     const cn = String(c.name || '').trim().toLowerCase();
     return cn === n || cn === s;
   }) || null;
+}
+
+function gtParagraphs(text) {
+  if (!text) return '';
+  return String(text)
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+}
+
+function gtFormatDate(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function gtCap(s) {
+  const str = String(s || '').trim();
+  return str ? str[0].toUpperCase() + str.slice(1) : '';
+}
+
+function gtRoleBadge(role) {
+  const r = String(role || '').toLowerCase();
+  if (r === 'bis') return `<span class="gt-role-pill gt-role-bis">BiS</span>`;
+  if (r === 'alt_5') return `<span class="gt-role-pill gt-role-alt5">Alt 5★</span>`;
+  if (r === 'bp') return `<span class="gt-role-pill gt-role-bp">BP</span>`;
+  if (r === 'f2p') return `<span class="gt-role-pill gt-role-f2p">F2P</span>`;
+  return '';
+}
+
+function gtPriorityMeter(priority) {
+  const p = String(priority || '').toLowerCase();
+  let bars = 0;
+  let label = '';
+  let cls = 'gt-prio-none';
+  if (p === 'low') { bars = 1; label = 'Low'; cls = 'gt-prio-low'; }
+  else if (p === 'medium') { bars = 2; label = 'Medium'; cls = 'gt-prio-med'; }
+  else if (p === 'high') { bars = 3; label = 'High'; cls = 'gt-prio-high'; }
+  else return '';
+  return `
+    <div class="gt-hero-prio">
+      <span class="gt-hero-prio-label">Constellation priority</span>
+      <span class="gt-hero-prio-meter ${cls}">
+        <span class="gt-bar ${bars >= 1 ? 'filled' : ''}"></span>
+        <span class="gt-bar ${bars >= 2 ? 'filled' : ''}"></span>
+        <span class="gt-bar ${bars >= 3 ? 'filled' : ''}"></span>
+        <span class="gt-hero-prio-text">${label}</span>
+      </span>
+    </div>
+  `;
+}
+
+function gtSectionCard(title, bodyHtml, { collapsible = false, open = true, id = '' } = {}) {
+  const glow = `
+    <div class="gt-sc-edge" aria-hidden="true">
+      <div class="gt-sc-edge-line"></div>
+      <div class="gt-sc-edge-glow"></div>
+    </div>
+  `;
+  if (collapsible) {
+    return `
+      <div class="gt-sc ${open ? 'is-open' : ''}" data-gt-collapsible>
+        ${glow}
+        <button type="button" class="gt-sc-toggle" aria-expanded="${open ? 'true' : 'false'}" ${id ? `aria-controls="${id}"` : ''}>
+          <span class="gt-sc-title"><span class="gt-chevron">›</span>${escapeHtml(title)}</span>
+        </button>
+        <div class="gt-sc-body" ${id ? `id="${id}"` : ''} ${open ? '' : 'hidden'}>${bodyHtml}</div>
+      </div>
+    `;
+  }
+  return `
+    <div class="gt-sc">
+      ${glow}
+      <div class="gt-sc-head"><h3 class="gt-sc-title">${escapeHtml(title)}</h3></div>
+      <div class="gt-sc-body">${bodyHtml}</div>
+    </div>
+  `;
+}
+
+function gtRenderBuildPanel(build) {
+  if (!build) return `<p class="muted">No hay builds disponibles.</p>`;
+
+  const weapons = Array.isArray(build.weaponOptions)
+    ? [...build.weaponOptions].sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
+    : [];
+  const artifacts = Array.isArray(build.artifactOptions)
+    ? [...build.artifactOptions].sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
+    : [];
+
+  const weaponsHtml = weapons.length
+    ? `<div class="gt-weapons-grid">${weapons
+        .map((wo) => {
+          const w = wo.weapon || {};
+          const rarity = Number(w.rarity) || 4;
+          const isBis = String(wo.role || '').toLowerCase() === 'bis';
+          const img = gtCdnUrl(w.imageUrl);
+          const infoPayload = encodeURIComponent(
+            JSON.stringify({
+              title: w.name || wo.name || 'Weapon',
+              subtitle: `${'★'.repeat(rarity)} · ${gtCap(w.type)} · ${w.substat || ''}`,
+              meta: [w.source ? `Source: ${w.source}` : '', wo.recRefinement ? `Recommended: R${wo.recRefinement}` : ''].filter(Boolean).join(' · '),
+              sections: [
+                w.passive ? { label: 'PASSIVE EFFECT', text: w.passive } : null,
+                wo.note ? { label: 'GUIDE NOTE', text: wo.note } : null,
+                wo.refinementNote ? { label: 'REFINEMENT NOTE', text: wo.refinementNote } : null
+              ].filter(Boolean),
+              image: img,
+              rarity
+            })
+          );
+          return `
+            <div class="gt-weapon-card ${isBis ? 'is-bis' : ''}" data-gt-modal="${infoPayload}" role="button" tabindex="0">
+              <div class="gt-item-box gt-rar-${rarity} gt-weapon-icon">
+                ${img ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(w.name || wo.name)}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+              </div>
+              <div class="gt-weapon-info">
+                <div class="gt-weapon-top">
+                  ${gtRoleBadge(wo.role)}
+                  <span class="gt-stars gt-stars-${rarity}">${'★'.repeat(rarity)}</span>
+                  ${wo.note || w.passive ? `<span class="gt-info-dot" title="Ver pasiva y notas">?</span>` : ''}
+                </div>
+                <div class="gt-item-name">${escapeHtml(w.name || wo.name)}</div>
+                <div class="gt-weapon-meta">
+                  <span>${escapeHtml(w.substat || '')}</span>
+                  ${w.source ? `<span class="gt-dot">·</span><span>${escapeHtml(w.source)}</span>` : ''}
+                  ${wo.recRefinement ? `<span class="gt-ref-pill">R${wo.recRefinement}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}</div>`
+    : `<p class="muted small">Sin armas listadas.</p>`;
+
+  const firstArt = artifacts[0] || {};
+  const artSetsHtml = artifacts.length
+    ? `<div class="gt-artifacts-grid">${artifacts
+        .map((ao, idx) => {
+          const s1 = ao.set || {};
+          const s2 = ao.set2 || null;
+          const isRec = idx === 0;
+          const img1 = gtCdnUrl(s1.imageUrl);
+          const img2 = s2 ? gtCdnUrl(s2.imageUrl) : '';
+          const setName = s2 ? `${s1.name || ao.setName} / ${s2.name || ao.setName2}` : (s1.name || ao.setName);
+          const infoPayload = encodeURIComponent(
+            JSON.stringify({
+              title: setName,
+              subtitle: s2 ? '2-Piece + 2-Piece' : '4-Piece Set',
+              meta: s1.source ? `Domain: ${s1.source}` : '',
+              sections: [
+                s1.twoPieceEffect ? { label: `${s1.name || ao.setName} · 2-PIECE`, text: s1.twoPieceEffect } : null,
+                !s2 && s1.fourPieceEffect ? { label: '4-PIECE EFFECT', text: s1.fourPieceEffect } : null,
+                s2?.twoPieceEffect ? { label: `${s2.name || ao.setName2} · 2-PIECE`, text: s2.twoPieceEffect } : null,
+                ao.notes ? { label: 'GUIDE NOTE', text: ao.notes } : null
+              ].filter(Boolean),
+              image: img1,
+              rarity: Number(s1.rarity) || 5
+            })
+          );
+          return `
+            <div class="gt-artifact-card ${isRec ? 'is-rec' : ''}" data-gt-modal="${infoPayload}" role="button" tabindex="0">
+              <div class="gt-art-icons">
+                <div class="gt-item-box gt-rar-${Number(s1.rarity) || 5} gt-art-icon">
+                  ${img1 ? `<img src="${escapeHtml(img1)}" alt="${escapeHtml(s1.name || ao.setName)}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+                </div>
+                ${img2 ? `<div class="gt-item-box gt-rar-${Number(s2.rarity) || 5} gt-art-icon gt-art-icon-2"><img src="${escapeHtml(img2)}" alt="${escapeHtml(s2.name)}" referrerpolicy="no-referrer" loading="lazy" /></div>` : ''}
+              </div>
+              <div class="gt-art-info">
+                <div class="gt-item-name">${escapeHtml(setName)}</div>
+                <div class="gt-art-pills">
+                  <span class="gt-pill-neutral">${s2 ? '2pc + 2pc' : '4-Piece'}</span>
+                  ${isRec ? `<span class="gt-pill-rec">Recommended</span>` : ''}
+                  <span class="gt-info-dot" title="Ver bonos del set">?</span>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}</div>`
+    : `<p class="muted small">Sin artefactos listados.</p>`;
+
+  const mainStatsHtml = `
+    <div class="gt-mainstats-grid">
+      <div class="gt-mainstat-col">
+        <div class="gt-stat-label">SANDS</div>
+        <div class="gt-stat-value">${escapeHtml(firstArt.sandsStat || '—')}</div>
+        ${firstArt.sandsNote ? `<div class="gt-stat-note">${escapeHtml(firstArt.sandsNote)}</div>` : ''}
+      </div>
+      <div class="gt-mainstat-col">
+        <div class="gt-stat-label">GOBLET</div>
+        <div class="gt-stat-value">${escapeHtml(firstArt.gobletStat || '—')}</div>
+        ${firstArt.gobletNote ? `<div class="gt-stat-note">${escapeHtml(firstArt.gobletNote)}</div>` : ''}
+      </div>
+      <div class="gt-mainstat-col">
+        <div class="gt-stat-label">CIRCLET</div>
+        <div class="gt-stat-value">${escapeHtml(firstArt.circletStat || '—')}</div>
+        ${firstArt.circletNote ? `<div class="gt-stat-note">${escapeHtml(firstArt.circletNote)}</div>` : ''}
+      </div>
+    </div>
+  `;
+
+  const subStats = Array.isArray(firstArt.subStats) ? firstArt.subStats : [];
+  const subStatsHtml = subStats.length
+    ? `
+      <div class="gt-substats">
+        <div class="gt-stat-label">Priority Sub Stats</div>
+        <div class="gt-substat-pills">
+          ${subStats.map((st) => `<span class="gt-substat-pill">${escapeHtml(st)}</span>`).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const priorityArr = Array.isArray(build.talentPriority) ? build.talentPriority : [];
+  const talentBodyHtml = `
+    ${
+      priorityArr.length
+        ? `<div class="gt-talent-prio">${priorityArr
+            .map((tp, i) => `<span class="gt-talent-prio-pill"><span class="gt-tp-num">${i + 1}.</span>${escapeHtml(tp)}</span>`)
+            .join('')}</div>`
+        : ''
+    }
+    <div class="gt-talent-boxes">
+      <div class="gt-talent-box"><div class="gt-stat-label">NORMAL ATK</div><div class="gt-talent-lvl">${build.talentNormalRec ?? '—'}</div></div>
+      <div class="gt-talent-box"><div class="gt-stat-label">ELEM. SKILL</div><div class="gt-talent-lvl">${build.talentSkillRec ?? '—'}</div></div>
+      <div class="gt-talent-box"><div class="gt-stat-label">ELEM. BURST</div><div class="gt-talent-lvl">${build.talentBurstRec ?? '—'}</div></div>
+    </div>
+    ${build.talentNotes ? `<div class="gt-prose">${gtParagraphs(build.talentNotes)}</div>` : ''}
+  `;
+
+  return `
+    ${gtSectionCard(`WEAPON · Lv. ${build.recLevel || 90}`, weaponsHtml)}
+    ${gtSectionCard('ARTIFACTS', artSetsHtml + mainStatsHtml + subStatsHtml)}
+    <div class="gt-targets-grid">
+      ${gtSectionCard('TALENT TARGETS', talentBodyHtml)}
+      ${build.statThresholds ? gtSectionCard('STAT TARGETS', `<div class="gt-prose gt-stat-targets">${gtParagraphs(build.statThresholds)}</div>`) : ''}
+    </div>
+  `;
+}
+
+function gtShowDetailModal(payload) {
+  let overlay = document.getElementById('gt-detail-overlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'gt-detail-overlay';
+    overlay.className = 'gt-modal-overlay';
+    overlay.innerHTML = `<div class="gt-modal-card" role="dialog" aria-modal="true"></div>`;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) overlay.classList.remove('is-visible');
+    });
+    document.body.appendChild(overlay);
+  }
+  const card = overlay.querySelector('.gt-modal-card');
+  const rarity = Number(payload.rarity) || 5;
+  card.innerHTML = `
+    <div class="gt-modal-head">
+      ${payload.image ? `<div class="gt-item-box gt-rar-${rarity} gt-modal-icon"><img src="${escapeHtml(payload.image)}" alt="" referrerpolicy="no-referrer" /></div>` : ''}
+      <div class="gt-modal-titles">
+        <h3>${escapeHtml(payload.title || '')}</h3>
+        ${payload.subtitle ? `<div class="gt-modal-sub">${escapeHtml(payload.subtitle)}</div>` : ''}
+        ${payload.meta ? `<div class="gt-modal-meta">${escapeHtml(payload.meta)}</div>` : ''}
+      </div>
+      <button type="button" class="gt-modal-close" aria-label="Cerrar">✕</button>
+    </div>
+    <div class="gt-modal-body">
+      ${(payload.sections || [])
+        .map(
+          (sec) => `
+          <div class="gt-modal-sec">
+            <div class="gt-stat-label">${escapeHtml(sec.label)}</div>
+            <div class="gt-prose">${gtParagraphs(sec.text)}</div>
+          </div>
+        `
+        )
+        .join('')}
+    </div>
+  `;
+  card.querySelector('.gt-modal-close').addEventListener('click', () => {
+    overlay.classList.remove('is-visible');
+  });
+  overlay.classList.add('is-visible');
+}
+
+function gtBindGuideInteractions(container, builds) {
+  // Collapsible SectionCards
+  container.querySelectorAll('[data-gt-collapsible] > .gt-sc-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('[data-gt-collapsible]');
+      const body = card.querySelector('.gt-sc-body');
+      const isOpen = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      card.classList.toggle('is-open', !isOpen);
+      body.hidden = isOpen;
+    });
+  });
+
+  // Weapon & Artifact detail modals
+  const bindModals = (scope) => {
+    scope.querySelectorAll('[data-gt-modal]').forEach((el) => {
+      const open = () => {
+        try {
+          const payload = JSON.parse(decodeURIComponent(el.dataset.gtModal));
+          gtShowDetailModal(payload);
+        } catch {
+          // ignore
+        }
+      };
+      el.addEventListener('click', open);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          open();
+        }
+      });
+    });
+  };
+  bindModals(container);
+
+  // Build tabs
+  container.querySelectorAll('[data-gt-build-idx]').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const idx = Number(tab.dataset.gtBuildIdx);
+      const build = builds[idx];
+      if (!build) return;
+      container.querySelectorAll('[data-gt-build-idx]').forEach((t) => {
+        const active = t === tab;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      const recLv = container.querySelector('#gt-build-reclv');
+      if (recLv) recLv.textContent = String(build.recLevel || 90);
+      const lvBadge = container.querySelector('#gt-build-lv90-badge');
+      if (lvBadge) lvBadge.classList.toggle('hidden', !build.level90Matters);
+      const target = container.querySelector('#gt-build-content');
+      if (target) {
+        target.innerHTML = gtRenderBuildPanel(build);
+        bindModals(target);
+      }
+    });
+  });
+
+  // Teams single-open accordion
+  const teamItems = container.querySelectorAll('[data-gt-team-item]');
+  teamItems.forEach((item) => {
+    const toggle = item.querySelector('.gt-team-toggle');
+    const body = item.querySelector('.gt-team-body');
+    toggle?.addEventListener('click', () => {
+      const willOpen = toggle.getAttribute('aria-expanded') !== 'true';
+      teamItems.forEach((other) => {
+        const ot = other.querySelector('.gt-team-toggle');
+        const ob = other.querySelector('.gt-team-body');
+        const openThis = other === item && willOpen;
+        ot?.setAttribute('aria-expanded', openThis ? 'true' : 'false');
+        other.classList.toggle('is-open', openThis);
+        if (ob) ob.hidden = !openThis;
+      });
+    });
+  });
+
+  // Inner rotation accordions
+  container.querySelectorAll('.gt-rot-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const box = btn.closest('.gt-rot-box');
+      const body = box.querySelector('.gt-rot-body');
+      const isOpen = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
+      box.classList.toggle('is-open', !isOpen);
+      body.hidden = isOpen;
+    });
+  });
+
+  // Team member links -> open teammate guide
+  container.querySelectorAll('[data-gt-member-slug]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openGenshinTrackGuide(btn.dataset.gtMemberSlug, btn.dataset.gtMemberName || '');
+    });
+  });
+}
+
+function renderGenshinTrackGuideStructured(guide, url, slug) {
+  const ch = guide.character || {};
+  const elKey = String(ch.element || '').toLowerCase();
+  const elTheme = GT_ELEMENT_COLORS[elKey] || GT_ELEMENT_COLORS.cryo;
+  const rarity = Number(ch.rarity) || 5;
+  const weaponType = gtCap(ch.weaponType || '');
+  const splashUrl = gtCdnUrl(ch.splashUrl);
+  const focusY = Number.isFinite(Number(ch.splashFocusY)) ? Number(ch.splashFocusY) : 25;
+  const updatedStr = gtFormatDate(guide.lastUpdated || ch.guideUpdatedAt);
+
+  const elIconUrl = elTheme.name ? `https://cdn.genshintrack.com/icons/elements/${elTheme.name}.svg` : '';
+  const wIconUrl = weaponType ? `https://cdn.genshintrack.com/icons/weapons/${weaponType}.webp` : '';
+
+  // SKILLS
+  const skills = Array.isArray(guide.skills) ? guide.skills : [];
+  const activeSkills = skills.filter((s) => ['na', 'e', 'q'].includes(String(s.slot).toLowerCase()));
+  const passiveSkills = skills.filter((s) => ['a1', 'a4'].includes(String(s.slot).toLowerCase()));
+  const additionalSkills = skills.filter((s) => !['na', 'e', 'q', 'a1', 'a4'].includes(String(s.slot).toLowerCase()));
+  const slotLabels = {
+    na: 'NORMAL ATTACK',
+    e: 'ELEMENTAL SKILL',
+    q: 'ELEMENTAL BURST',
+    a1: '1st Ascension Passive',
+    a4: '4th Ascension Passive'
+  };
+
+  const skillsHtml = `
+    <div class="gt-skills-grid">
+      ${activeSkills
+        .map((s) => {
+          const sl = String(s.slot || '').toLowerCase();
+          return `
+            <div class="gt-skill-card">
+              <div class="gt-skill-head">
+                <span class="gt-slot-badge">${escapeHtml(sl.toUpperCase())}</span>
+                <span class="gt-slot-label">${escapeHtml(slotLabels[sl] || sl.toUpperCase())}</span>
+              </div>
+              <div class="gt-skill-name">${escapeHtml(s.name || '')}</div>
+              <div class="gt-prose">${gtParagraphs(s.summary)}</div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+    ${
+      passiveSkills.length
+        ? `<div class="gt-passives-list">${passiveSkills
+            .map((s) => {
+              const sl = String(s.slot || '').toLowerCase();
+              return `
+                <div class="gt-passive-row">
+                  <span class="gt-slot-badge">${escapeHtml(sl.toUpperCase())}</span>
+                  <div class="gt-passive-text">
+                    <div class="gt-skill-name">${escapeHtml(s.name || '')} <span class="gt-passive-sub">${escapeHtml(slotLabels[sl] || '')}</span></div>
+                    <div class="gt-prose">${gtParagraphs(s.summary)}</div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}</div>`
+        : ''
+    }
+    ${
+      additionalSkills.length
+        ? `<div class="gt-additional-wrap">
+            <div class="gt-additional-title">ADDITIONAL TALENTS</div>
+            <div class="gt-passives-list">${additionalSkills
+              .map(
+                (s) => `
+                  <div class="gt-passive-row">
+                    <span class="gt-slot-badge">+</span>
+                    <div class="gt-passive-text">
+                      <div class="gt-skill-name">${escapeHtml(s.name || '')} <span class="gt-passive-sub">Additional Talent</span></div>
+                      <div class="gt-prose">${gtParagraphs(s.summary)}</div>
+                    </div>
+                  </div>
+                `
+              )
+              .join('')}</div>
+          </div>`
+        : ''
+    }
+  `;
+
+  // BUILDS
+  const builds = Array.isArray(guide.builds)
+    ? [...guide.builds].sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99))
+    : [];
+  const firstBuild = builds[0] || null;
+  const buildSectionHtml = builds.length
+    ? `
+      <div class="gt-build-shell">
+        <div class="gt-build-bar">
+          <h3 class="gt-sc-title">BUILD</h3>
+          <div class="gt-build-tabs" role="tablist" aria-label="Select build">
+            ${builds
+              .map(
+                (b, idx) => `<button type="button" class="gt-build-tab ${idx === 0 ? 'active' : ''}" role="tab" aria-selected="${idx === 0 ? 'true' : 'false'}" data-gt-build-idx="${idx}">${escapeHtml(b.label || `Build ${idx + 1}`)}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="gt-build-meta">
+            <span class="gt-reclv">Recommended Lv. <strong id="gt-build-reclv">${firstBuild?.recLevel || 90}</strong></span>
+            <span id="gt-build-lv90-badge" class="gt-lv90-badge ${firstBuild?.level90Matters ? '' : 'hidden'}">★ Level 90 matters</span>
+          </div>
+        </div>
+        <div id="gt-build-content" class="gt-build-content">${gtRenderBuildPanel(firstBuild)}</div>
+      </div>
+    `
+    : '';
+
+  // CONSTELLATIONS
+  const cons = Array.isArray(guide.constellations)
+    ? [...guide.constellations].sort((a, b) => (a.level ?? 0) - (b.level ?? 0))
+    : [];
+  const consHtml = cons.length
+    ? `<div class="gt-cons-list">${cons
+        .map(
+          (c) => `
+          <div class="gt-con-row">
+            <span class="gt-con-badge">C${escapeHtml(String(c.level))}</span>
+            <div class="gt-passive-text">
+              <div class="gt-skill-name">${escapeHtml(c.name || '')}</div>
+              <div class="gt-prose">${gtParagraphs(c.summary)}</div>
+            </div>
+          </div>
+        `
+        )
+        .join('')}</div>`
+    : '';
+
+  // TEAMS
+  const teams = Array.isArray(guide.teams) ? guide.teams : [];
+  const teamsHtml = teams.length
+    ? `<div class="gt-teams-list">${teams
+        .map((t, tIdx) => {
+          const isOpen = tIdx === 0;
+          const rosters = Array.isArray(t.rosters) ? t.rosters : [];
+          const rostersHtml = rosters
+            .map((r) => {
+              const members = Array.isArray(r.members)
+                ? [...r.members].sort((a, b) => (a.slotOrder ?? 0) - (b.slotOrder ?? 0))
+                : [];
+              return `
+                <div class="gt-roster-block">
+                  <div class="gt-roster-grid">
+                    ${members
+                      .map((m) => {
+                        const mEl = String(m.element || '').toLowerCase();
+                        const mTheme = GT_ELEMENT_COLORS[mEl] || GT_ELEMENT_COLORS.cryo;
+                        const isSelf = String(m.characterId || '').toLowerCase() === String(ch.id || slug).toLowerCase();
+                        const portrait = gtCdnUrl(m.portraitUrl || `characters/${m.characterId}.png`);
+                        const clickable = m.hasGuide && !isSelf;
+                        return `
+                          <div class="gt-member ${isSelf ? 'is-self' : ''}">
+                            <${clickable ? `button type="button" data-gt-member-slug="${escapeHtml(m.characterId)}" data-gt-member-name="${escapeHtml(m.name)}"` : 'div'} class="gt-member-avatar ${isSelf ? 'is-self' : ''}" style="--m-color:${mTheme.accent};--m-soft:${mTheme.soft};">
+                              ${portrait ? `<img src="${escapeHtml(portrait)}" alt="${escapeHtml(m.name)}" referrerpolicy="no-referrer" loading="lazy" />` : ''}
+                            </${clickable ? 'button' : 'div'}>
+                            <div class="gt-member-name ${isSelf ? 'is-self' : ''}">${escapeHtml(m.name || '')}</div>
+                            <div class="gt-member-role">${escapeHtml(m.role || '')}</div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>
+                  ${
+                    r.rotation
+                      ? `<div class="gt-rot-box">
+                          <button type="button" class="gt-rot-toggle" aria-expanded="false">
+                            <span class="gt-chevron">›</span><span>ROTATION</span>
+                          </button>
+                          <div class="gt-rot-body" hidden>${gtParagraphs(r.rotation)}</div>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('');
+          return `
+            <div class="gt-team-item ${isOpen ? 'is-open' : ''}" data-gt-team-item>
+              <button type="button" class="gt-team-toggle" aria-expanded="${isOpen ? 'true' : 'false'}">
+                <span class="gt-chevron">›</span>
+                <span class="gt-team-name">${escapeHtml(t.name || 'Team')}</span>
+                ${t.archetype ? `<span class="gt-team-arch">${escapeHtml(t.archetype)}</span>` : ''}
+              </button>
+              <div class="gt-team-body" ${isOpen ? '' : 'hidden'}>
+                ${rostersHtml}
+                ${t.notes ? `<div class="gt-team-notes"><div class="gt-sc-title" style="margin-bottom:6px;">NOTES</div><div class="gt-prose">${gtParagraphs(t.notes)}</div></div>` : ''}
+              </div>
+            </div>
+          `;
+        })
+        .join('')}</div>`
+    : '';
+
+  // FARMING MATERIALS
+  const mats = guide.materials || {};
+  const renderMatCol = (label, list) => {
+    const arr = Array.isArray(list) ? list : [];
+    if (!arr.length) return '';
+    return `
+      <div class="gt-mat-col">
+        <div class="gt-stat-label">${escapeHtml(label)}</div>
+        <div class="gt-mat-rows">
+          ${arr
+            .map((grp) => {
+              const tiers = Array.isArray(grp.tiers) ? grp.tiers : [];
+              const rots = tiers.length === 4 ? [-6, -2, 2, 6] : tiers.length === 3 ? [-6, 0, 6] : [0];
+              const fanHtml = tiers
+                .map((tr, i) => {
+                  const rot = rots[i] ?? 0;
+                  const img = gtCdnUrl(tr.imageUrl);
+                  return `<div class="gt-mat-icon" style="transform:rotate(${rot}deg);z-index:${i + 1};">${img ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(tr.name || '')}" title="${escapeHtml(tr.name || '')}" referrerpolicy="no-referrer" loading="lazy" />` : ''}</div>`;
+                })
+                .join('');
+              const days = Array.isArray(grp.days) ? grp.days : [];
+              return `
+                <div class="gt-mat-row">
+                  <div class="gt-mat-fan">${fanHtml}</div>
+                  <div class="gt-mat-text">
+                    <div class="gt-mat-label">${escapeHtml(grp.label || '')}</div>
+                    ${grp.caption ? `<div class="gt-mat-cap">${escapeHtml(grp.caption)}</div>` : ''}
+                  </div>
+                  ${days.length ? `<div class="gt-mat-days">${days.map((d) => `<span class="gt-day-pill">${escapeHtml(d)}</span>`).join('')}</div>` : ''}
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  };
+  const materialsHtml =
+    (Array.isArray(mats.talent) && mats.talent.length) || (Array.isArray(mats.ascension) && mats.ascension.length)
+      ? `<div class="gt-mats-grid">${renderMatCol('TALENT LEVELING', mats.talent)}${renderMatCol('ASCENSION', mats.ascension)}</div>`
+      : '';
+
+  return `
+    <div class="gt-sheet" style="--gt-accent:${elTheme.accent};--gt-accent-soft:${elTheme.soft};--gt-accent-text:${elTheme.text};">
+      <div class="gt-hero">
+        ${splashUrl ? `<img class="gt-hero-splash" src="${escapeHtml(splashUrl)}" alt="" style="object-position:center ${focusY}%;" referrerpolicy="no-referrer" />` : ''}
+        <div class="gt-hero-fade-x"></div>
+        <div class="gt-hero-fade-y"></div>
+        <div class="gt-hero-content">
+          <div class="gt-hero-left">
+            <div class="gt-hero-kicker">BUILD GUIDE</div>
+            <h2 class="gt-hero-title">${escapeHtml(ch.name || slug)}</h2>
+            <div class="gt-hero-meta">
+              <span class="gt-stars gt-stars-${rarity}">${'★'.repeat(rarity)}</span>
+              ${elIconUrl ? `<span class="gt-hero-chip"><img src="${escapeHtml(elIconUrl)}" alt="" referrerpolicy="no-referrer" /><span class="gt-el-text">${escapeHtml(elTheme.name)}</span></span>` : ''}
+              ${wIconUrl ? `<span class="gt-hero-chip"><img src="${escapeHtml(wIconUrl)}" alt="" referrerpolicy="no-referrer" class="gt-w-icon" /><span>${escapeHtml(weaponType)}</span></span>` : ''}
+            </div>
+            <div class="gt-hero-author">
+              By <a href="https://www.youtube.com/@Doro44c" target="_blank" rel="noopener">Doro44</a> and his team ·
+              <a href="${escapeHtml(url)}" target="_blank" rel="noopener">Genshin Track ↗</a>
+            </div>
+          </div>
+          ${gtPriorityMeter(ch.constellationPriority)}
+        </div>
+      </div>
+      ${updatedStr ? `<div class="gt-updated-bar"><span class="gt-accent-label">Last updated:</span> ${escapeHtml(updatedStr)}</div>` : ''}
+      <div class="gt-sections">
+        ${ch.overview ? gtSectionCard('OVERVIEW', `<div class="gt-prose">${gtParagraphs(ch.overview)}</div>`) : ''}
+        ${skills.length ? gtSectionCard('SKILLS', skillsHtml, { collapsible: true, open: true, id: 'gt-skills-body' }) : ''}
+        ${buildSectionHtml}
+        ${consHtml ? gtSectionCard('CONSTELLATIONS', consHtml, { collapsible: true, open: false, id: 'gt-cons-body' }) : ''}
+        ${teamsHtml ? gtSectionCard('TEAMS', teamsHtml, { collapsible: true, open: true, id: 'gt-teams-body' }) : ''}
+        ${materialsHtml ? gtSectionCard('FARMING MATERIALS', materialsHtml) : ''}
+      </div>
+    </div>
+  `;
 }
 
 async function openGenshinTrackGuide(slug, name = '', meta = null) {
@@ -3214,11 +3890,25 @@ async function openGenshinTrackGuide(slug, name = '', meta = null) {
     return;
   }
 
+  if (data.guide && data.guide.character) {
+    const container = $('wiki-entry-content');
+    container.innerHTML = renderGenshinTrackGuideStructured(
+      data.guide,
+      data.url || `https://genshintrack.com/dashboard/guides/${slug}`,
+      slug
+    );
+    gtBindGuideInteractions(container, Array.isArray(data.guide.builds)
+      ? [...data.guide.builds].sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99))
+      : []);
+    return;
+  }
+
+  // Fallback limpio si la Edge Function aún no se actualizó a __data.json
   const charMeta = meta || gtFindCharMeta(name, slug);
   const el = charMeta?.element || '';
   const rarity = Number(charMeta?.rarity) === 5 ? 5 : Number(charMeta?.rarity) === 4 ? 4 : 0;
   const elClass = el ? `gt-el-${el.toLowerCase()}` : '';
-  const portraitUrl = `https://cdn.genshintrack.com/characters/${slug}.webp`;
+  const portraitUrl = `https://cdn.genshintrack.com/characters/${slug}.png`;
   const starsHtml = rarity ? `<span class="gt-stars gt-stars-${rarity}">${'★'.repeat(rarity)}</span>` : '';
 
   $('wiki-entry-content').innerHTML = `
@@ -3226,13 +3916,14 @@ async function openGenshinTrackGuide(slug, name = '', meta = null) {
       <div class="gt-guide-hero ${elClass}">
         <img class="gt-guide-hero-portrait" src="${escapeHtml(portraitUrl)}" alt="${escapeHtml(data.title || name || slug)}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
         <div class="gt-guide-hero-info">
-          <div class="gt-guide-hero-kicker">CHARACTER BUILD GUIDE</div>
+          <div class="gt-guide-hero-kicker">BUILD GUIDE</div>
           <h2>${escapeHtml(data.title || name || slug)}</h2>
           <div class="gt-guide-hero-meta">
             ${starsHtml}
             ${el ? `<span class="gt-badge">${escapeHtml(el)}</span>` : ''}
             <a class="gt-source-link" href="${escapeHtml(data.url || `https://genshintrack.com/dashboard/guides/${slug}`)}" target="_blank" rel="noopener">Ver en Genshin Track ↗</a>
           </div>
+          <p class="small muted" style="margin:6px 0 0;">Actualizá la Edge Function <code>hoyolab-sync</code> en Supabase para activar la vista interactiva completa.</p>
         </div>
       </div>
       <div class="kqm-guide-body genshintrack-guide-body">${data.html || '<p class="muted">Sin contenido disponible.</p>'}</div>
@@ -3274,8 +3965,8 @@ async function runWikiSearch({
       const m = gtFindCharMeta(g.name, g.slug);
       return {
         ...g,
-        element: m?.element || '',
-        rarity: Number(m?.rarity) === 5 ? 5 : Number(m?.rarity) === 4 ? 4 : 0
+        element: g.element || m?.element || '',
+        rarity: Number(g.rarity) || (Number(m?.rarity) === 5 ? 5 : Number(m?.rarity) === 4 ? 4 : 0)
       };
     });
 

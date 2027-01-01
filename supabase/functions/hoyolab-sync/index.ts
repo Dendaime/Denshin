@@ -319,14 +319,116 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------------
     // MODO GENSHINTRACK_LIST: Directorio público de guías (genshintrack.com/dashboard/guides)
     // ------------------------------------------------------------------------
+    const decodeSvelteDevalue = (table: unknown[]): unknown => {
+      const memo = new Map<number, unknown>();
+      const visiting = new Set<number>();
+      const resolve = (idx: unknown): unknown => {
+        if (typeof idx !== 'number') return idx;
+        if (idx < 0) return null;
+        if (memo.has(idx)) return memo.get(idx);
+        if (visiting.has(idx)) return null;
+        const raw = table[idx];
+        if (raw === null || typeof raw !== 'object') {
+          memo.set(idx, raw);
+          return raw;
+        }
+        visiting.add(idx);
+        if (Array.isArray(raw)) {
+          if (raw.length === 2 && raw[0] === 'Date' && typeof raw[1] === 'string') {
+            memo.set(idx, raw[1]);
+            visiting.delete(idx);
+            return raw[1];
+          }
+          const out: unknown[] = [];
+          memo.set(idx, out);
+          for (const item of raw) out.push(resolve(item));
+          visiting.delete(idx);
+          return out;
+        }
+        const obj: Record<string, unknown> = {};
+        memo.set(idx, obj);
+        for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+          obj[k] = resolve(v);
+        }
+        visiting.delete(idx);
+        return obj;
+      };
+      return resolve(0);
+    };
+
+    const gtAssetUrl = (path: unknown): string => {
+      const s = String(path || '').trim();
+      if (!s) return '';
+      if (/^https?:\/\//i.test(s)) return s;
+      if (s.startsWith('//')) return `https:${s}`;
+      return `https://cdn.genshintrack.com/${s.replace(/^\/+/, '')}`;
+    };
+
+    const GT_HEADERS = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: 'application/json, text/html'
+    };
+
     if (mode === 'genshintrack_list') {
+      // 1. Intentar __data.json estructurado (incluye element, rarity y portraitUrl exactos)
+      try {
+        const dRes = await fetch('https://genshintrack.com/dashboard/guides/__data.json', {
+          method: 'GET',
+          headers: GT_HEADERS
+        });
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          const nodes = Array.isArray(dJson?.nodes) ? dJson.nodes : [];
+          for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            if (!node || !Array.isArray(node.data)) continue;
+            const decoded = decodeSvelteDevalue(node.data) as Record<string, unknown> | null;
+            if (!decoded || typeof decoded !== 'object') continue;
+            const listCandidate = Array.isArray(decoded.guides)
+              ? decoded.guides
+              : Array.isArray(decoded.characters)
+                ? decoded.characters
+                : null;
+            if (listCandidate && listCandidate.length > 0) {
+              const guides = (listCandidate as Array<Record<string, unknown>>)
+                .map((c) => {
+                  const rawSlug = String(c.id || c.slug || '').trim().toLowerCase();
+                  if (!rawSlug) return null;
+                  return {
+                    slug: rawSlug,
+                    name: String(c.name || rawSlug),
+                    element: String(c.element || ''),
+                    rarity: Number(c.rarity) || 0,
+                    weapon_type: String(c.weaponType || c.weapon_type || ''),
+                    icon_url: gtAssetUrl(c.portraitUrl || c.imageUrl || `characters/${rawSlug}.png`),
+                    url: `https://genshintrack.com/dashboard/guides/${rawSlug}`
+                  };
+                })
+                .filter(Boolean) as Array<{
+                  slug: string;
+                  name: string;
+                  element: string;
+                  rarity: number;
+                  weapon_type: string;
+                  icon_url: string;
+                  url: string;
+                }>;
+              if (guides.length > 0) {
+                guides.sort((a, b) => a.name.localeCompare(b.name));
+                return jsonResponse({ ok: true, mode: 'genshintrack_list', guides });
+              }
+            }
+          }
+        }
+      } catch {
+        // fallback al HTML abajo
+      }
+
+      // 2. Respaldo HTML
       const res = await fetch('https://genshintrack.com/dashboard/guides', {
         method: 'GET',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml'
-        }
+        headers: GT_HEADERS
       });
       if (!res.ok) {
         return jsonResponse({
@@ -343,7 +445,6 @@ Deno.serve(async (req: Request) => {
       }> = [];
       const seen = new Set<string>();
 
-      // Extraer enlaces /dashboard/guides/<slug> con su retrato si está presente en el bloque <a>
       const anchorRegex = /<a[^>]+href="\/dashboard\/guides\/([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
       let m: RegExpExecArray | null;
       while ((m = anchorRegex.exec(html)) !== null) {
@@ -366,7 +467,7 @@ Deno.serve(async (req: Request) => {
         guides.push({
           slug: rawSlug,
           name,
-          icon_url: iconUrl || `https://cdn.genshintrack.com/characters/${rawSlug}.webp`,
+          icon_url: iconUrl || `https://cdn.genshintrack.com/characters/${rawSlug}.png`,
           url: `https://genshintrack.com/dashboard/guides/${rawSlug}`
         });
       }
@@ -376,7 +477,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------------
-    // MODO GENSHINTRACK_GUIDE: Lectura de guía de personaje dentro de Denshin
+    // MODO GENSHINTRACK_GUIDE: Datos estructurados (__data.json) de una guía
     // ------------------------------------------------------------------------
     if (mode === 'genshintrack_guide') {
       const rawSlug = String(slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
@@ -384,13 +485,41 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ ok: false, error: 'Falta slug de guía Genshin Track.' });
       }
       const guideUrl = `https://genshintrack.com/dashboard/guides/${rawSlug}`;
+
+      // 1. Fuente primaria estructurada: SvelteKit __data.json
+      try {
+        const dRes = await fetch(`${guideUrl}/__data.json`, {
+          method: 'GET',
+          headers: GT_HEADERS
+        });
+        if (dRes.ok) {
+          const dJson = await dRes.json();
+          const nodes = Array.isArray(dJson?.nodes) ? dJson.nodes : [];
+          for (let i = nodes.length - 1; i >= 0; i--) {
+            const node = nodes[i];
+            if (!node || !Array.isArray(node.data)) continue;
+            const decoded = decodeSvelteDevalue(node.data) as Record<string, unknown> | null;
+            if (decoded && typeof decoded === 'object' && decoded.character) {
+              const ch = decoded.character as Record<string, unknown>;
+              return jsonResponse({
+                ok: true,
+                mode: 'genshintrack_guide',
+                slug: rawSlug,
+                title: String(ch.name || rawSlug),
+                url: guideUrl,
+                guide: decoded
+              });
+            }
+          }
+        }
+      } catch {
+        // fallback al HTML abajo
+      }
+
+      // 2. Respaldo HTML sanitizado
       const res = await fetch(guideUrl, {
         method: 'GET',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml'
-        }
+        headers: GT_HEADERS
       });
       if (!res.ok) {
         return jsonResponse({
@@ -408,7 +537,6 @@ Deno.serve(async (req: Request) => {
       const artMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
       bodyHtml = mainMatch ? mainMatch[1] : artMatch ? artMatch[1] : html;
 
-      // Limpiar scripts, estilos, iframes, formularios y svgs del HTML antes de enviarlo
       bodyHtml = bodyHtml
         .replace(/<script[\s\S]*?<\/script>/gi, '')
         .replace(/<style[\s\S]*?<\/style>/gi, '')
@@ -422,6 +550,7 @@ Deno.serve(async (req: Request) => {
         slug: rawSlug,
         title,
         url: guideUrl,
+        guide: null,
         html: bodyHtml
       });
     }
