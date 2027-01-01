@@ -3187,7 +3187,19 @@ function renderWikiResults(items, source = wikiSource, { isCharBrowse = false } 
     .join('');
 }
 
-async function openGenshinTrackGuide(slug, name = '') {
+let gtFilterElement = 'all';
+let gtFilterRarity = 'all';
+
+function gtFindCharMeta(name = '', slug = '') {
+  const n = String(name || '').trim().toLowerCase();
+  const s = String(slug || '').replace(/-/g, ' ').trim().toLowerCase();
+  return (state.characters || []).find((c) => {
+    const cn = String(c.name || '').trim().toLowerCase();
+    return cn === n || cn === s;
+  }) || null;
+}
+
+async function openGenshinTrackGuide(slug, name = '', meta = null) {
   $('wiki-browse-view').classList.add('hidden');
   $('wiki-entry-view').classList.remove('hidden');
   $('wiki-entry-content').innerHTML = `<div class="empty-state">Cargando guía de <strong>${escapeHtml(name || slug)}</strong> desde Genshin Track...</div>`;
@@ -3202,14 +3214,29 @@ async function openGenshinTrackGuide(slug, name = '') {
     return;
   }
 
+  const charMeta = meta || gtFindCharMeta(name, slug);
+  const el = charMeta?.element || '';
+  const rarity = Number(charMeta?.rarity) === 5 ? 5 : Number(charMeta?.rarity) === 4 ? 4 : 0;
+  const elClass = el ? `gt-el-${el.toLowerCase()}` : '';
+  const portraitUrl = `https://cdn.genshintrack.com/characters/${slug}.webp`;
+  const starsHtml = rarity ? `<span class="gt-stars gt-stars-${rarity}">${'★'.repeat(rarity)}</span>` : '';
+
   $('wiki-entry-content').innerHTML = `
-    <div class="wiki-article-header">
-      <div>
-        <h2>${escapeHtml(data.title || name || slug)}</h2>
-        <div class="small muted">Fuente: <a href="${escapeHtml(data.url || `https://genshintrack.com/dashboard/guides/${slug}`)}" target="_blank" rel="noopener">Genshin Track</a></div>
+    <div class="gt-guide-shell">
+      <div class="gt-guide-hero ${elClass}">
+        <img class="gt-guide-hero-portrait" src="${escapeHtml(portraitUrl)}" alt="${escapeHtml(data.title || name || slug)}" referrerpolicy="no-referrer" onerror="this.style.display='none'" />
+        <div class="gt-guide-hero-info">
+          <div class="gt-guide-hero-kicker">CHARACTER BUILD GUIDE</div>
+          <h2>${escapeHtml(data.title || name || slug)}</h2>
+          <div class="gt-guide-hero-meta">
+            ${starsHtml}
+            ${el ? `<span class="gt-badge">${escapeHtml(el)}</span>` : ''}
+            <a class="gt-source-link" href="${escapeHtml(data.url || `https://genshintrack.com/dashboard/guides/${slug}`)}" target="_blank" rel="noopener">Ver en Genshin Track ↗</a>
+          </div>
+        </div>
       </div>
+      <div class="kqm-guide-body genshintrack-guide-body">${data.html || '<p class="muted">Sin contenido disponible.</p>'}</div>
     </div>
-    <div class="kqm-guide-body genshintrack-guide-body">${data.html || '<p class="muted">Sin contenido disponible.</p>'}</div>
   `;
 }
 
@@ -3226,7 +3253,7 @@ async function runWikiSearch({
   banner.textContent = '';
 
   const grid = $('wiki-results-grid');
-  grid.classList.remove('wiki-char-grid');
+  grid.classList.remove('wiki-char-grid', 'gt-guides-grid');
   const kw = keyword.trim();
 
   if (wikiSource === 'genshintrack') {
@@ -3243,32 +3270,77 @@ async function runWikiSearch({
       genshinTrackGuidesCache = Array.isArray(data.guides) ? data.guides : [];
     }
 
+    const enriched = genshinTrackGuidesCache.map((g) => {
+      const m = gtFindCharMeta(g.name, g.slug);
+      return {
+        ...g,
+        element: m?.element || '',
+        rarity: Number(m?.rarity) === 5 ? 5 : Number(m?.rarity) === 4 ? 4 : 0
+      };
+    });
+
     const q = kw.toLowerCase();
-    const filtered = q
-      ? genshinTrackGuidesCache.filter(
-          (g) => g.name.toLowerCase().includes(q) || g.slug.toLowerCase().includes(q)
-        )
-      : genshinTrackGuidesCache;
+    const filtered = enriched.filter((g) => {
+      if (q && !g.name.toLowerCase().includes(q) && !g.slug.toLowerCase().includes(q)) return false;
+      if (gtFilterElement !== 'all' && g.element.toLowerCase() !== gtFilterElement.toLowerCase()) return false;
+      if (gtFilterRarity !== 'all' && String(g.rarity) !== gtFilterRarity) return false;
+      return true;
+    });
 
-    if (filtered.length === 0) {
-      grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron guías en Genshin Track para "${escapeHtml(kw)}".</div>`;
-      return;
-    }
+    // Barra de filtros estilo Genshin Track (Elemento + Rareza)
+    const elements = ['all', 'Pyro', 'Hydro', 'Electro', 'Cryo', 'Anemo', 'Geo', 'Dendro'];
+    const filterBarHtml = `
+      <div class="gt-filter-bar" style="grid-column: 1 / -1;">
+        <div class="gt-filter-group">
+          ${elements
+            .map(
+              (el) => `<button type="button" class="gt-filter-pill ${gtFilterElement === el ? 'active' : ''}" data-gt-el="${el}">${el === 'all' ? 'Todos' : el}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="gt-filter-group">
+          <button type="button" class="gt-filter-pill ${gtFilterRarity === 'all' ? 'active' : ''}" data-gt-rarity="all">Todas ★</button>
+          <button type="button" class="gt-filter-pill ${gtFilterRarity === '5' ? 'active' : ''}" data-gt-rarity="5">5 ★</button>
+          <button type="button" class="gt-filter-pill ${gtFilterRarity === '4' ? 'active' : ''}" data-gt-rarity="4">4 ★</button>
+        </div>
+      </div>
+    `;
 
-    grid.classList.add('wiki-char-grid');
-    grid.innerHTML = filtered
-      .map(
-        (g) => `
-        <button type="button" class="wiki-char-card" data-gt-slug="${escapeHtml(g.slug)}" data-gt-name="${escapeHtml(g.name)}">
-          <div class="wiki-char-portrait">
-            <img src="${escapeHtml(g.icon_url)}" alt="${escapeHtml(g.name)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.opacity='0.2'" />
-          </div>
-          <div class="wiki-char-name">${escapeHtml(g.name)}</div>
-        </button>
-      `
-      )
-      .join('');
+    const cardsHtml = filtered.length
+      ? filtered
+          .map((g) => {
+            const elClass = g.element ? `gt-el-${g.element.toLowerCase()}` : '';
+            const stars = g.rarity ? `<span class="gt-stars gt-stars-${g.rarity}">${'★'.repeat(g.rarity)}</span>` : '';
+            return `
+              <button type="button" class="gt-guide-card ${elClass}" data-gt-slug="${escapeHtml(g.slug)}" data-gt-name="${escapeHtml(g.name)}">
+                <div class="gt-guide-portrait">
+                  <img src="${escapeHtml(g.icon_url)}" alt="${escapeHtml(g.name)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.opacity='0.2'" />
+                </div>
+                <div class="gt-guide-card-footer">
+                  <div class="gt-guide-card-name">${escapeHtml(g.name)}</div>
+                  ${stars}
+                </div>
+              </button>
+            `;
+          })
+          .join('')
+      : `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron guías con los filtros actuales.</div>`;
 
+    grid.classList.add('gt-guides-grid');
+    grid.innerHTML = filterBarHtml + cardsHtml;
+
+    grid.querySelectorAll('[data-gt-el]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gtFilterElement = btn.dataset.gtEl;
+        runWikiSearch({ keyword: kw });
+      });
+    });
+    grid.querySelectorAll('[data-gt-rarity]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        gtFilterRarity = btn.dataset.gtRarity;
+        runWikiSearch({ keyword: kw });
+      });
+    });
     grid.querySelectorAll('[data-gt-slug]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openGenshinTrackGuide(btn.dataset.gtSlug, btn.dataset.gtName);

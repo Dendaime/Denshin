@@ -2447,6 +2447,207 @@ body.has-wallpaper .wiki-article-card {
   font-size: 0.85rem;
 }
 
+/* ===== Genshin Track · Directorio & Guía ===== */
+.gt-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: rgba(12, 16, 26, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin-bottom: 4px;
+}
+
+.gt-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gt-filter-pill {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted, #a9b3c7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gt-filter-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.gt-filter-pill.active {
+  background: rgba(230, 194, 120, 0.2);
+  color: var(--gold, #e6c278);
+  border-color: rgba(230, 194, 120, 0.55);
+}
+
+.wiki-results-grid.gt-guides-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1024px) {
+  .wiki-results-grid.gt-guides-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .wiki-results-grid.gt-guides-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+.gt-guide-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(14, 19, 31, 0.92);
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.gt-guide-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(230, 194, 120, 0.6);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.gt-guide-portrait {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(160deg, rgba(40, 48, 70, 0.7), rgba(14, 19, 31, 0.95));
+  overflow: hidden;
+}
+
+.gt-guide-portrait img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.gt-el-pyro .gt-guide-portrait, .gt-guide-hero.gt-el-pyro { background: linear-gradient(145deg, rgba(239, 98, 62, 0.38), rgba(14, 19, 31, 0.95)); }
+.gt-el-hydro .gt-guide-portrait, .gt-guide-hero.gt-el-hydro { background: linear-gradient(145deg, rgba(56, 152, 236, 0.38), rgba(14, 19, 31, 0.95)); }
+.gt-el-electro .gt-guide-portrait, .gt-guide-hero.gt-el-electro { background: linear-gradient(145deg, rgba(169, 108, 240, 0.38), rgba(14, 19, 31, 0.95)); }
+.gt-el-cryo .gt-guide-portrait, .gt-guide-hero.gt-el-cryo { background: linear-gradient(145deg, rgba(125, 211, 238, 0.36), rgba(14, 19, 31, 0.95)); }
+.gt-el-anemo .gt-guide-portrait, .gt-guide-hero.gt-el-anemo { background: linear-gradient(145deg, rgba(84, 214, 180, 0.36), rgba(14, 19, 31, 0.95)); }
+.gt-el-geo .gt-guide-portrait, .gt-guide-hero.gt-el-geo { background: linear-gradient(145deg, rgba(230, 194, 104, 0.38), rgba(14, 19, 31, 0.95)); }
+.gt-el-dendro .gt-guide-portrait, .gt-guide-hero.gt-el-dendro { background: linear-gradient(145deg, rgba(132, 204, 72, 0.36), rgba(14, 19, 31, 0.95)); }
+
+.gt-guide-card-footer {
+  padding: 9px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(12, 16, 26, 0.94);
+}
+
+.gt-guide-card-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gt-stars {
+  font-size: 0.72rem;
+  letter-spacing: 1px;
+}
+
+.gt-stars-5 { color: #e6b85c; }
+.gt-stars-4 { color: #b78cf5; }
+
+.gt-guide-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gt-guide-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, rgba(28, 36, 56, 0.92), rgba(12, 16, 26, 0.96));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  flex-wrap: wrap;
+}
+
+.gt-guide-hero-portrait {
+  width: 92px;
+  height: 92px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 1px solid rgba(230, 194, 120, 0.45);
+  background: rgba(12, 16, 26, 0.8);
+  flex-shrink: 0;
+}
+
+.gt-guide-hero-info h2 {
+  margin: 2px 0 6px;
+  color: var(--text);
+}
+
+.gt-guide-hero-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--gold, #e6c278);
+  opacity: 0.9;
+}
+
+.gt-guide-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gt-badge {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.gt-source-link {
+  font-size: 0.8rem;
+  color: var(--gold, #e6c278);
+  text-decoration: none;
+}
+
+.gt-source-link:hover {
+  text-decoration: underline;
+}
+
 .wiki-article-head {
   display: flex;
   align-items: flex-start;
