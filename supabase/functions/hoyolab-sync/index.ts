@@ -317,6 +317,116 @@ Deno.serve(async (req: Request) => {
     }
 
     // ------------------------------------------------------------------------
+    // MODO GENSHINTRACK_LIST: Directorio público de guías (genshintrack.com/dashboard/guides)
+    // ------------------------------------------------------------------------
+    if (mode === 'genshintrack_list') {
+      const res = await fetch('https://genshintrack.com/dashboard/guides', {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml'
+        }
+      });
+      if (!res.ok) {
+        return jsonResponse({
+          ok: false,
+          error: `Genshin Track devolvió HTTP ${res.status}.`
+        });
+      }
+      const html = await res.text();
+      const guides: Array<{
+        slug: string;
+        name: string;
+        icon_url: string;
+        url: string;
+      }> = [];
+      const seen = new Set<string>();
+
+      // Extraer enlaces /dashboard/guides/<slug> con su retrato si está presente en el bloque <a>
+      const anchorRegex = /<a[^>]+href="\/dashboard\/guides\/([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+      let m: RegExpExecArray | null;
+      while ((m = anchorRegex.exec(html)) !== null) {
+        const rawSlug = m[1].trim().toLowerCase();
+        if (!rawSlug || seen.has(rawSlug)) continue;
+        seen.add(rawSlug);
+        const inner = m[2];
+        const imgMatch = inner.match(/<img[^>]+src="([^"]+)"/i);
+        const altMatch = inner.match(/<img[^>]+alt="([^"]+)"/i);
+        const textName = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').replace(/[★☆]+/g, '').trim();
+        const fallbackName = rawSlug
+          .split('-')
+          .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+          .join(' ');
+        const name = (altMatch ? altMatch[1].trim() : '') || textName || fallbackName;
+        let iconUrl = imgMatch ? imgMatch[1].trim() : '';
+        if (iconUrl.startsWith('//')) iconUrl = `https:${iconUrl}`;
+        else if (iconUrl.startsWith('/')) iconUrl = `https://genshintrack.com${iconUrl}`;
+
+        guides.push({
+          slug: rawSlug,
+          name,
+          icon_url: iconUrl || `https://cdn.genshintrack.com/characters/${rawSlug}.webp`,
+          url: `https://genshintrack.com/dashboard/guides/${rawSlug}`
+        });
+      }
+
+      guides.sort((a, b) => a.name.localeCompare(b.name));
+      return jsonResponse({ ok: true, mode: 'genshintrack_list', guides });
+    }
+
+    // ------------------------------------------------------------------------
+    // MODO GENSHINTRACK_GUIDE: Lectura de guía de personaje dentro de Denshin
+    // ------------------------------------------------------------------------
+    if (mode === 'genshintrack_guide') {
+      const rawSlug = String(slug || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+      if (!rawSlug) {
+        return jsonResponse({ ok: false, error: 'Falta slug de guía Genshin Track.' });
+      }
+      const guideUrl = `https://genshintrack.com/dashboard/guides/${rawSlug}`;
+      const res = await fetch(guideUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml'
+        }
+      });
+      if (!res.ok) {
+        return jsonResponse({
+          ok: false,
+          error: `Genshin Track devolvió HTTP ${res.status} para ${rawSlug}.`
+        });
+      }
+      const html = await res.text();
+      const titleMatch =
+        html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || html.match(/<title>([\s\S]*?)<\/title>/i);
+      const title = (titleMatch ? titleMatch[1] : rawSlug).replace(/<[^>]+>/g, '').trim();
+
+      let bodyHtml = '';
+      const mainMatch = html.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+      const artMatch = html.match(/<article[^>]*>([\s\S]*?)<\/article>/i);
+      bodyHtml = mainMatch ? mainMatch[1] : artMatch ? artMatch[1] : html;
+
+      // Limpiar scripts, estilos, iframes, formularios y svgs del HTML antes de enviarlo
+      bodyHtml = bodyHtml
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/<style[\s\S]*?<\/style>/gi, '')
+        .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+        .replace(/<form[\s\S]*?<\/form>/gi, '')
+        .replace(/<svg[\s\S]*?<\/svg>/gi, '');
+
+      return jsonResponse({
+        ok: true,
+        mode: 'genshintrack_guide',
+        slug: rawSlug,
+        title,
+        url: guideUrl,
+        html: bodyHtml
+      });
+    }
+
+    // ------------------------------------------------------------------------
     // MODO LUNARIS_SEARCH: Buscador api.lunaris.moe + puente automático ES->EN
     // ------------------------------------------------------------------------
     if (mode === 'lunaris_search') {

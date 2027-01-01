@@ -2923,7 +2923,8 @@ applyWallpaperPref(getWallpaperPref());
 // MÓDULO ENCICLOPEDIA: BUSCADOR Y LECTOR INTEGRADO (LUNARIS + HOYOWIKI)
 // ============================================================================
 let wikiInitialized = false;
-let wikiSource = 'lunaris'; // Por defecto: Lunaris ('lunaris' | 'hoyowiki')
+let wikiSource = 'genshintrack'; // Por defecto: Genshin Track ('genshintrack' | 'lunaris' | 'hoyowiki')
+let genshinTrackGuidesCache = null;
 let wikiActiveMenuId = '2';
 let lunarisActiveCat = 'char';
 let lunarisVersion = '7.3.0';
@@ -3028,7 +3029,11 @@ function updateWikiSourceUI() {
 
   const input = $('wiki-search-input');
   const meta = $('wiki-source-meta');
-  if (wikiSource === 'lunaris') {
+  if (wikiSource === 'genshintrack') {
+    input.placeholder =
+      'Buscar guía de personaje en Genshin Track (ej: Arlecchino, Furina, Neuvillette...)';
+    meta.textContent = 'Genshin Track · Guías de builds, armas, artefactos y equipos';
+  } else if (wikiSource === 'lunaris') {
     input.placeholder =
       'Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Zhongli...)';
     meta.textContent = `Lunaris v${lunarisVersion} · EN (traducción automática ES → EN)`;
@@ -3182,6 +3187,32 @@ function renderWikiResults(items, source = wikiSource, { isCharBrowse = false } 
     .join('');
 }
 
+async function openGenshinTrackGuide(slug, name = '') {
+  $('wiki-browse-view').classList.add('hidden');
+  $('wiki-entry-view').classList.remove('hidden');
+  $('wiki-entry-content').innerHTML = `<div class="empty-state">Cargando guía de <strong>${escapeHtml(name || slug)}</strong> desde Genshin Track...</div>`;
+
+  const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+    body: { mode: 'genshintrack_guide', slug }
+  });
+
+  if (error || !data?.ok) {
+    const msg = await extractEdgeError(error, data);
+    $('wiki-entry-content').innerHTML = `<div class="empty-state">No se pudo cargar la guía de Genshin Track: ${escapeHtml(msg)}</div>`;
+    return;
+  }
+
+  $('wiki-entry-content').innerHTML = `
+    <div class="wiki-article-header">
+      <div>
+        <h2>${escapeHtml(data.title || name || slug)}</h2>
+        <div class="small muted">Fuente: <a href="${escapeHtml(data.url || `https://genshintrack.com/dashboard/guides/${slug}`)}" target="_blank" rel="noopener">Genshin Track</a></div>
+      </div>
+    </div>
+    <div class="kqm-guide-body genshintrack-guide-body">${data.html || '<p class="muted">Sin contenido disponible.</p>'}</div>
+  `;
+}
+
 async function runWikiSearch({
   keyword = '',
   menu_id = wikiActiveMenuId,
@@ -3197,6 +3228,54 @@ async function runWikiSearch({
   const grid = $('wiki-results-grid');
   grid.classList.remove('wiki-char-grid');
   const kw = keyword.trim();
+
+  if (wikiSource === 'genshintrack') {
+    if (!genshinTrackGuidesCache) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Cargando guías de Genshin Track...</div>`;
+      const { data, error } = await supabase.functions.invoke('hoyolab-sync', {
+        body: { mode: 'genshintrack_list' }
+      });
+      if (error || !data?.ok) {
+        const msg = await extractEdgeError(error, data);
+        grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Error consultando Genshin Track: ${escapeHtml(msg)}</div>`;
+        return;
+      }
+      genshinTrackGuidesCache = Array.isArray(data.guides) ? data.guides : [];
+    }
+
+    const q = kw.toLowerCase();
+    const filtered = q
+      ? genshinTrackGuidesCache.filter(
+          (g) => g.name.toLowerCase().includes(q) || g.slug.toLowerCase().includes(q)
+        )
+      : genshinTrackGuidesCache;
+
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">No se encontraron guías en Genshin Track para "${escapeHtml(kw)}".</div>`;
+      return;
+    }
+
+    grid.classList.add('wiki-char-grid');
+    grid.innerHTML = filtered
+      .map(
+        (g) => `
+        <button type="button" class="wiki-char-card" data-gt-slug="${escapeHtml(g.slug)}" data-gt-name="${escapeHtml(g.name)}">
+          <div class="wiki-char-portrait">
+            <img src="${escapeHtml(g.icon_url)}" alt="${escapeHtml(g.name)}" referrerpolicy="no-referrer" loading="lazy" onerror="this.style.opacity='0.2'" />
+          </div>
+          <div class="wiki-char-name">${escapeHtml(g.name)}</div>
+        </button>
+      `
+      )
+      .join('');
+
+    grid.querySelectorAll('[data-gt-slug]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openGenshinTrackGuide(btn.dataset.gtSlug, btn.dataset.gtName);
+      });
+    });
+    return;
+  }
 
   if (wikiSource === 'lunaris') {
     grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;">Consultando Lunaris...</div>`;

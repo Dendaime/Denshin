@@ -265,10 +265,11 @@
           <form id="wiki-search-form" class="wiki-toolbar">
             <div class="wiki-source-row">
               <div class="wiki-source-switch" role="group" aria-label="Base de datos">
-                <button type="button" class="wiki-source-btn active" data-wiki-source="lunaris">Lunaris</button>
+                <button type="button" class="wiki-source-btn active" data-wiki-source="genshintrack">Genshin Track</button>
+                <button type="button" class="wiki-source-btn" data-wiki-source="lunaris">Lunaris</button>
                 <button type="button" class="wiki-source-btn" data-wiki-source="hoyowiki">HoYoWiki</button>
               </div>
-              <span id="wiki-source-meta" class="small muted">Lunaris · EN (traducción automática ES → EN)</span>
+              <span id="wiki-source-meta" class="small muted">Genshin Track · Guías de builds, armas, artefactos y equipos</span>
             </div>
 
             <div class="wiki-search-row">
@@ -277,7 +278,7 @@
                 type="search"
                 class="input-sm"
                 style="flex:1;"
-                placeholder="Buscar en Lunaris (EN o ES automático · ej: Cazador Fantasmal, Furina, Zhongli...)"
+                placeholder="Buscar guía de personaje en Genshin Track (ej: Arlecchino, Furina, Neuvillette...)"
               />
               <button type="submit" id="btn-wiki-search" class="btn btn-primary btn-sm">Buscar</button>
             </div>
@@ -925,6 +926,6 @@
   <!-- TOAST DE NOTIFICACIONES -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=39"></script>
+  <script type="module" src="./app.js?v=40"></script>
 </body>
 </html>
